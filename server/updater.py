@@ -32,18 +32,21 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from server.i18n import N_, _, use_language
+
 SIGNING_NAMESPACE = "keystead-release"
 SIGNING_PRINCIPAL = "keystead-release"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 MAX_TARBALL_BYTES = 50 * 1024 * 1024
 
+# Etykiety (i komunikaty w pliku stanu) są zapisywane po polsku; panel tłumaczy je przy wyświetlaniu
 STEPS = [
-    ("download", "Pobieranie wydania"),
-    ("verify", "Weryfikacja podpisu i sumy kontrolnej"),
-    ("backup", "Kopia zapasowa danych"),
-    ("install", "Instalacja nowej wersji"),
-    ("switch", "Przełączenie i restart serwera"),
-    ("health", "Sprawdzenie działania"),
+    ("download", N_("Pobieranie wydania")),
+    ("verify", N_("Weryfikacja podpisu i sumy kontrolnej")),
+    ("backup", N_("Kopia zapasowa danych")),
+    ("install", N_("Instalacja nowej wersji")),
+    ("switch", N_("Przełączenie i restart serwera")),
+    ("health", N_("Sprawdzenie działania")),
 ]
 
 
@@ -60,7 +63,47 @@ def asset_names(version: str) -> Dict[str, str]:
 
 
 class UpdateError(Exception):
-    """Błąd aktualizacji (komunikat dla administratora)."""
+    """
+    Błąd aktualizacji (komunikat dla administratora). `key` – polski tekst źródłowy (klucz tłumaczenia) ze zmiennymi
+    {nazwa}, `params` – ich wartości. str(e) to polski komunikat; panel tłumaczy przez translated() / translate_status().
+    """
+
+    def __init__(self, key: str, **params: Any):
+        self.key = key
+        self.params = {k: str(v) for k, v in params.items()}
+        super().__init__(key.format(**self.params) if self.params else key)
+
+    def translated(self) -> str:
+        return _(self.key, **self.params)
+
+    def part(self) -> List[Any]:
+        return [self.key, self.params]
+
+
+def _part(key: str, **params: Any) -> List[Any]:
+    """Fragment komunikatu zapisywany w pliku stanu: [polski tekst źródłowy, {zmienne}]."""
+    return [key, {k: str(v) for k, v in params.items()}]
+
+
+def translate_message(record: Dict[str, Any]) -> str:
+    """
+    Komunikat z pliku stanu / historii aktualizatora w języku bieżącego zapytania (panel).
+    Aktualizator (root, poza zapytaniami) zapisuje `message` po polsku oraz `message_parts` – listę
+    [klucz, {zmienne}] – żeby panel mógł przetłumaczyć komunikat ze szczegółami (wersje, treść błędu).
+    """
+    parts = record.get("message_parts")
+    if isinstance(parts, list) and parts:
+        out = []
+        for part in parts:
+            try:
+                key, params = part[0], dict(part[1] or {})
+            except (TypeError, IndexError, ValueError):
+                continue
+            out.append(_(str(key), **params) if params else _(str(key)))
+        return " ".join(t for t in out if t)
+    if record.get("state") == "running" and record.get("step") in dict(STEPS):
+        return _(dict(STEPS)[record["step"]]) + "..."
+    return _(record.get("message") or "") if record.get("message") else ""
 
 
 # --------------------------------------------------------------------- ścieżki
@@ -157,7 +200,8 @@ class UpdateBridge:
         if os.path.exists(self.paths.request_file) and st.get("state") not in ("running",):
             req = _read_json(self.paths.request_file, {}) or {}
             st = {"state": "requested", "version": req.get("version"), "action": req.get("action"),
-                  "requested_by": req.get("requested_by"), "message": "Oczekiwanie na uruchomienie aktualizatora..."}
+                  "requested_by": req.get("requested_by"),
+                  "message": N_("Oczekiwanie na uruchomienie aktualizatora...")}
         return st
 
     def history(self) -> List[Dict[str, Any]]:
@@ -184,11 +228,11 @@ class UpdateBridge:
 
     def request(self, action: str, version: str, requested_by: str) -> None:
         if action not in ("update", "rollback"):
-            raise UpdateError("Nieznana operacja.")
+            raise UpdateError(N_("Nieznana operacja."))
         if action == "update" and not VERSION_RE.match(version or ""):
-            raise UpdateError("Nieprawidłowy numer wersji.")
+            raise UpdateError(N_("Nieprawidłowy numer wersji."))
         if self.busy():
-            raise UpdateError("Aktualizacja jest już w toku.")
+            raise UpdateError(N_("Aktualizacja jest już w toku."))
         os.makedirs(os.path.dirname(self.paths.request_file), mode=0o700, exist_ok=True)
         _write_json(self.paths.request_file, {"action": action, "version": version, "requested_by": requested_by,
                                               "requested_at": _now()}, mode=0o600)
@@ -268,7 +312,7 @@ class SystemOps:
 class ReleaseFetcher:
     def __init__(self, repository: str):
         if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repository or ""):
-            raise UpdateError("Nieprawidłowe repozytorium w /etc/keystead/updater.env.")
+            raise UpdateError(N_("Nieprawidłowe repozytorium w /etc/keystead/updater.env."))
         self.repository = repository
 
     def _get(self, url: str, limit: int, accept: str = "application/octet-stream") -> bytes:
@@ -276,7 +320,7 @@ class ReleaseFetcher:
         with urllib.request.urlopen(req, timeout=60) as resp:
             data = resp.read(limit + 1)
         if len(data) > limit:
-            raise UpdateError("Plik wydania jest zbyt duży.")
+            raise UpdateError(N_("Plik wydania jest zbyt duży."))
         return data
 
     def fetch(self, version: str) -> Dict[str, bytes]:
@@ -286,12 +330,12 @@ class ReleaseFetcher:
         except UpdateError:
             raise
         except Exception as e:
-            raise UpdateError(f"Nie znaleziono wydania v{version} na GitHubie ({e}).")
+            raise UpdateError(N_("Nie znaleziono wydania v{version} na GitHubie ({error})."), version=version, error=e)
         assets = {a.get("name"): a.get("browser_download_url") for a in meta.get("assets", [])}
         names = asset_names(version)
         missing = [n for n in names.values() if n not in assets]
         if missing:
-            raise UpdateError(f"Wydanie v{version} nie zawiera plików: {', '.join(missing)}.")
+            raise UpdateError(N_("Wydanie v{version} nie zawiera plików: {files}."), version=version, files=", ".join(missing))
         return {key: self._get(assets[name], MAX_TARBALL_BYTES) for key, name in names.items()}
 
 
@@ -300,13 +344,13 @@ def find_ssh_keygen() -> str:
     for path in (shutil.which("ssh-keygen"), r"C:\Program Files\Git\usr\bin\ssh-keygen.exe"):
         if path and os.path.exists(path):
             return path
-    raise UpdateError("Brak programu ssh-keygen (pakiet openssh-client).")
+    raise UpdateError(N_("Brak programu ssh-keygen (pakiet openssh-client)."))
 
 
 def verify_release(files: Dict[str, bytes], version: str, public_key_file: str) -> None:
     """Podpis pliku SHA256SUMS kluczem wydawcy + zgodność sumy SHA-256 paczki."""
     if not os.path.isfile(public_key_file):
-        raise UpdateError("Brak klucza weryfikującego wydania (/etc/keystead/release-signing.pub).")
+        raise UpdateError(N_("Brak klucza weryfikującego wydania (/etc/keystead/release-signing.pub)."))
     with tempfile.TemporaryDirectory() as tmp:
         sig_path = os.path.join(tmp, "SHA256SUMS.sig")
         with open(sig_path, "wb") as f:
@@ -316,7 +360,7 @@ def verify_release(files: Dict[str, bytes], version: str, public_key_file: str) 
              "-n", SIGNING_NAMESPACE, "-s", sig_path],
             input=files["sums"], capture_output=True, timeout=30)
     if result.returncode != 0:
-        raise UpdateError("NIEPRAWIDŁOWY PODPIS wydania – aktualizacja odrzucona (plik nie pochodzi od wydawcy lub został zmieniony).")
+        raise UpdateError(N_("NIEPRAWIDŁOWY PODPIS wydania – aktualizacja odrzucona (plik nie pochodzi od wydawcy lub został zmieniony)."))
 
     expected = None
     tarball_name = asset_names(version)["tarball"]
@@ -325,9 +369,9 @@ def verify_release(files: Dict[str, bytes], version: str, public_key_file: str) 
         if len(parts) == 2 and parts[1].lstrip("*") == tarball_name:
             expected = parts[0].lower()
     if not expected:
-        raise UpdateError("Plik SHA256SUMS nie zawiera sumy paczki wydania.")
+        raise UpdateError(N_("Plik SHA256SUMS nie zawiera sumy paczki wydania."))
     if hashlib.sha256(files["tarball"]).hexdigest() != expected:
-        raise UpdateError("Suma kontrolna paczki nie zgadza się z podpisaną listą – aktualizacja odrzucona.")
+        raise UpdateError(N_("Suma kontrolna paczki nie zgadza się z podpisaną listą – aktualizacja odrzucona."))
 
 
 def extract_release(tarball: bytes, version: str, target_dir: str) -> None:
@@ -340,9 +384,9 @@ def extract_release(tarball: bytes, version: str, target_dir: str) -> None:
             for m in tar.getmembers():
                 name = m.name.lstrip("./")
                 if not name.startswith("server") or ".." in m.name.split("/") or m.name.startswith("/"):
-                    raise UpdateError(f"Niedozwolona ścieżka w paczce: {m.name}")
+                    raise UpdateError(N_("Niedozwolona ścieżka w paczce: {name}"), name=m.name)
                 if m.issym() or m.islnk() or m.isdev():
-                    raise UpdateError(f"Niedozwolony typ pliku w paczce: {m.name}")
+                    raise UpdateError(N_("Niedozwolony typ pliku w paczce: {name}"), name=m.name)
             os.makedirs(target_dir)
             try:
                 tar.extractall(target_dir, filter="data")
@@ -355,7 +399,7 @@ def extract_release(tarball: bytes, version: str, target_dir: str) -> None:
     except OSError:
         found = None
     if not found or found.group(1) != version:
-        raise UpdateError(f"Paczka nie zawiera serwera w wersji {version}.")
+        raise UpdateError(N_("Paczka nie zawiera serwera w wersji {version}."), version=version)
 
 
 # --------------------------------------------------------------------- aktualizator
@@ -374,8 +418,8 @@ class Updater:
 
     def _step(self, step: str) -> None:
         label = dict(STEPS)[step]
-        self._set(step=step, step_label=label, step_index=[s for s, _ in STEPS].index(step) + 1, steps_total=len(STEPS),
-                  message=label + "...")
+        self._set(step=step, step_label=label, step_index=[s for s, _label in STEPS].index(step) + 1,
+                  steps_total=len(STEPS), message=label + "...", message_parts=None)
 
     def _history(self, entry: Dict[str, Any]) -> None:
         hist = _read_json(self.paths.history_file, []) or []
@@ -476,13 +520,15 @@ class Updater:
         switched = False
         try:
             if from_version == version:
-                raise UpdateError(f"Wersja {version} jest już zainstalowana.")
+                raise UpdateError(N_("Wersja {version} jest już zainstalowana."), version=version)
             # Tylko w górę: nawet poprawnie podpisana STARSZA wersja (ze znanymi lukami) nie zostanie zainstalowana
             highest = self.highest_version()
             if from_version and VERSION_RE.match(from_version) and _vt(version) <= _vt(from_version):
-                raise UpdateError(f"Odrzucono instalację starszej wersji {version} (zainstalowana: {from_version}).")
+                raise UpdateError(N_("Odrzucono instalację starszej wersji {version} (zainstalowana: {installed})."),
+                                  version=version, installed=from_version)
             if highest and _vt(version) < _vt(highest):
-                raise UpdateError(f"Odrzucono instalację wersji {version} starszej niż najnowsza zainstalowana ({highest}).")
+                raise UpdateError(N_("Odrzucono instalację wersji {version} starszej niż najnowsza zainstalowana ({highest})."),
+                                  version=version, highest=highest)
             self._step("download")
             files = self.fetcher.fetch(version)
             self._step("verify")
@@ -502,9 +548,10 @@ class Updater:
             self.ops.restart()
             self._step("health")
             if not self.ops.health(version):
-                raise UpdateError("Nowa wersja nie odpowiada poprawnie po restarcie.")
+                raise UpdateError(N_("Nowa wersja nie odpowiada poprawnie po restarcie."))
         except Exception as e:
             message = str(e) if isinstance(e, UpdateError) else f"{type(e).__name__}: {e}"
+            parts = [e.part() if isinstance(e, UpdateError) else _part("{error}", error=message)]
             rolled_back = False
             if switched and previous:
                 try:
@@ -512,17 +559,25 @@ class Updater:
                     self.ops.restart()
                     rolled_back = True
                 except Exception as e2:
-                    message += f" | Powrót do poprzedniej wersji nie powiódł się: {e2}"
+                    fail = N_("| Powrót do poprzedniej wersji nie powiódł się: {error}")
+                    message += " " + fail.format(error=e2)
+                    parts.append(_part(fail, error=e2))
             shutil.rmtree(staging, ignore_errors=True)
             state = "rolled_back" if rolled_back else "failed"
-            self._set(state=state, message=message + (f" Przywrócono wersję {from_version}." if rolled_back else ""),
-                      finished_at=_now())
+            history_parts = list(parts)
+            if rolled_back:
+                restored = N_("Przywrócono wersję {version}.")
+                parts.append(_part(restored, version=from_version))
+            self._set(state=state, message=message + (" " + restored.format(version=from_version) if rolled_back else ""),
+                      message_parts=parts, finished_at=_now())
             self._history({"at": _now(), "action": "update", "from": from_version, "to": version, "result": state,
-                           "message": message, "by": requested_by})
+                           "message": message, "message_parts": history_parts, "by": requested_by})
             return self.status
 
         self._remember_highest(version)
-        self._set(state="success", message=f"Zaktualizowano do wersji {version}.", finished_at=_now())
+        done = N_("Zaktualizowano do wersji {version}.")
+        self._set(state="success", message=done.format(version=version), message_parts=[_part(done, version=version)],
+                  finished_at=_now())
         self._history({"at": _now(), "action": "update", "from": from_version, "to": version, "result": "success",
                        "by": requested_by})
         self.prune(keep=3)
@@ -542,9 +597,9 @@ class Updater:
                      and h.get("to") == cur_version and h.get("from") in candidates), None)
         highest = self.highest_version()
         if not prev or (highest and cur_version != highest):
-            self._set(state="failed", finished_at=_now(),
-                      message="Brak wersji do przywrócenia (powrót możliwy tylko raz – z najnowszej wersji "
-                              "do wersji sprzed ostatniej aktualizacji).")
+            self._set(state="failed", finished_at=_now(), message_parts=None,
+                      message=N_("Brak wersji do przywrócenia (powrót możliwy tylko raz – z najnowszej wersji "
+                                 "do wersji sprzed ostatniej aktualizacji)."))
             return self.status
         target_version = prev
         self.status["version"] = target_version
@@ -554,7 +609,7 @@ class Updater:
             self.ops.restart()
             self._step("health")
             if not self.ops.health(target_version):
-                raise UpdateError("Poprzednia wersja nie odpowiada po restarcie.")
+                raise UpdateError(N_("Poprzednia wersja nie odpowiada po restarcie."))
         except Exception as e:
             if current:
                 try:
@@ -562,11 +617,16 @@ class Updater:
                     self.ops.restart()
                 except Exception:
                     pass
-            self._set(state="failed", message=f"Przywracanie nie powiodło się: {e}", finished_at=_now())
+            failed = N_("Przywracanie nie powiodło się: {error}")
+            detail = e.part() if isinstance(e, UpdateError) else _part("{error}", error=e)
+            self._set(state="failed", message=failed.format(error=e), finished_at=_now(),
+                      message_parts=[_part(N_("Przywracanie nie powiodło się:")), detail])
             self._history({"at": _now(), "action": "rollback", "from": cur_version, "to": target_version,
-                           "result": "failed", "message": str(e), "by": requested_by})
+                           "result": "failed", "message": str(e), "message_parts": [detail], "by": requested_by})
             return self.status
-        self._set(state="success", message=f"Przywrócono wersję {target_version}.", finished_at=_now())
+        restored = N_("Przywrócono wersję {version}.")
+        self._set(state="success", message=restored.format(version=target_version),
+                  message_parts=[_part(restored, version=target_version)], finished_at=_now())
         self._history({"at": _now(), "action": "rollback", "from": cur_version, "to": target_version,
                        "result": "success", "by": requested_by})
         return self.status
@@ -583,11 +643,18 @@ class Updater:
 def main(argv=None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     paths = UpdaterPaths.from_env(read_env_file("/etc/keystead/server.env").get("KS_DATA_DIR"))
+    # Komunikaty w terminalu / dzienniku systemd w języku firmy (ustawienia panelu); plik stanu zawsze po polsku
+    general = (_read_json(os.path.join(paths.data_dir, "settings.json"), {}) or {}).get("general")
+    with use_language(general.get("language") if isinstance(general, dict) else None):
+        return _main(argv, paths)
+
+
+def _main(argv, paths: "UpdaterPaths") -> int:
     if argv[:1] == ["status"]:
         print(json.dumps(UpdateBridge(paths).status(), indent=2, ensure_ascii=False))
         return 0
     if argv[:1] != ["run"]:
-        print("Użycie: python -m server.updater run|status")
+        print(_("Użycie: python -m server.updater run|status"))
         return 2
     os.makedirs(paths.state_dir, mode=0o755, exist_ok=True)
     lock_path = os.path.join(paths.state_dir, "lock")
@@ -596,13 +663,13 @@ def main(argv=None) -> int:
         try:
             _fcntl.flock(lock, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
         except OSError:
-            print("Aktualizator już działa.")
+            print(_("Aktualizator już działa."))
             return 1
         result = Updater(paths).run_request()
     if result:
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if result.get("state") == "success" else 1
-    print("Brak prośby o aktualizację.")
+    print(_("Brak prośby o aktualizację."))
     return 0
 
 

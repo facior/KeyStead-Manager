@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from server.settings import ORG_PUBLIC_PREFIX, org_key_id
+from server.i18n import _
 
 MAGIC = b"SECVAULT"
 VERSION_V2 = 2
@@ -71,13 +72,13 @@ def _kdf_from(entry: Dict[str, Any], secret: str) -> bytes:
         t, m, p = int(kdf["t"]), int(kdf["m"]), int(kdf["p"])
         salt = _d(kdf["salt"])
     except (KeyError, TypeError, ValueError):
-        raise ResetError("Uszkodzony klucz odzyskiwania firmy.")
+        raise ResetError(_("Uszkodzony klucz odzyskiwania firmy."))
     for name, value in (("t", t), ("m", m), ("p", p)):
         lo, hi = KDF_LIMITS[name]
         if not lo <= value <= hi:
-            raise ResetError("Nieprawidłowe parametry klucza odzyskiwania firmy.")
+            raise ResetError(_("Nieprawidłowe parametry klucza odzyskiwania firmy."))
     if len(salt) != SALT_LEN:
-        raise ResetError("Uszkodzony klucz odzyskiwania firmy.")
+        raise ResetError(_("Uszkodzony klucz odzyskiwania firmy."))
     return _argon(secret, salt, t, m, p)
 
 
@@ -85,7 +86,7 @@ def _kdf_from(entry: Dict[str, Any], secret: str) -> bytes:
 def generate_key_file(it_password: str) -> Tuple[str, Dict[str, Any]]:
     """Nowa para kluczy firmy. Zwraca (klucz publiczny 'ksrec1:…', plik klucza zaszyfrowany hasłem IT)."""
     if len(it_password or "") < MIN_IT_PASSWORD:
-        raise ResetError(f"Hasło działu IT musi mieć co najmniej {MIN_IT_PASSWORD} znaków.")
+        raise ResetError(_("Hasło działu IT musi mieć co najmniej {n} znaków.", n=MIN_IT_PASSWORD))
     private = X25519PrivateKey.generate()
     priv_raw = private.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
                                      serialization.NoEncryption())
@@ -101,17 +102,17 @@ def generate_key_file(it_password: str) -> Tuple[str, Dict[str, Any]]:
 
 def load_private_key(key_file: Dict[str, Any], it_password: str) -> X25519PrivateKey:
     if not isinstance(key_file, dict) or key_file.get("type") != "keystead-org-recovery-key":
-        raise ResetError("To nie jest plik klucza odzyskiwania firmy KeyStead (.ksorgkey).")
+        raise ResetError(_("To nie jest plik klucza odzyskiwania firmy KeyStead (.ksorgkey)."))
     kek = _kdf_from(key_file, it_password or "")
     try:
         raw = AESGCM(kek).decrypt(_d(key_file["nonce"]), _d(key_file["private"]), b"keystead-org-private")
         private = X25519PrivateKey.from_private_bytes(raw)
     except Exception:
-        raise WrongItPassword("Nieprawidłowe hasło działu IT.")
+        raise WrongItPassword(_("Nieprawidłowe hasło działu IT."))
     public = ORG_PUBLIC_PREFIX + _e(private.public_key().public_bytes(serialization.Encoding.Raw,
                                                                        serialization.PublicFormat.Raw))
     if key_file.get("public") and key_file["public"] != public:
-        raise ResetError("Plik klucza firmy jest uszkodzony (klucz publiczny nie pasuje do prywatnego).")
+        raise ResetError(_("Plik klucza firmy jest uszkodzony (klucz publiczny nie pasuje do prywatnego)."))
     return private
 
 
@@ -125,16 +126,16 @@ def _parse(blob: bytes):
     if blob[:len(MAGIC)] != MAGIC or len(blob) < len(MAGIC) + 5 or blob[len(MAGIC)] != VERSION_V2:
         return None
     offset = len(MAGIC)
-    _, header_len = struct.unpack(">BI", blob[offset:offset + 5])
+    _unused, header_len = struct.unpack(">BI", blob[offset:offset + 5])
     offset += 5
     if header_len > MAX_HEADER_BYTES or len(blob) < offset + header_len + NONCE_LEN + 16:
-        raise ResetError("Uszkodzony nagłówek sejfu.")
+        raise ResetError(_("Uszkodzony nagłówek sejfu."))
     try:
         slots = json.loads(blob[offset:offset + header_len].decode("utf-8"))["slots"]
         if not isinstance(slots, list) or not all(isinstance(s, dict) for s in slots):
             raise ValueError
     except (ValueError, KeyError, UnicodeDecodeError):
-        raise ResetError("Uszkodzony nagłówek sejfu.")
+        raise ResetError(_("Uszkodzony nagłówek sejfu."))
     offset += header_len
     nonce = blob[offset:offset + NONCE_LEN]
     offset += NONCE_LEN
@@ -161,7 +162,7 @@ def _wrap(kek: bytes, dek: bytes, label: str) -> Dict[str, str]:
 
 
 def generate_temp_password(length: int = 14) -> str:
-    return "".join(secrets.choice(TEMP_ALPHABET) for _ in range(length))
+    return "".join(secrets.choice(TEMP_ALPHABET) for _unused in range(length))
 
 
 class OpenedVault:
@@ -184,18 +185,18 @@ def open_vault(blob: bytes, private: X25519PrivateKey) -> OpenedVault:
     """Odszyfrowanie sejfu kluczem firmy (wyłącznie w pamięci)."""
     parsed = _parse(blob)
     if parsed is None:
-        raise ResetError("Sejf jest w starym formacie, bez klucza firmy – użytkownik musi raz odblokować go "
-                         "w aplikacji KeyStead Manager 1.2 lub nowszej.")
+        raise ResetError(_("Sejf jest w starym formacie, bez klucza firmy – użytkownik musi raz odblokować go "
+                           "w aplikacji KeyStead Manager 1.2 lub nowszej."))
     slots, aad, nonce, ciphertext = parsed
     pub_raw = private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     key_id = org_key_id(ORG_PUBLIC_PREFIX + _e(pub_raw))
     org = next((s for s in slots if s.get("type") == "org"), None)
     if org is None:
-        raise ResetError("Sejf nie zawiera jeszcze klucza firmy – użytkownik musi raz odblokować go w aplikacji "
-                         "po włączeniu odzyskiwania dostępu.")
+        raise ResetError(_("Sejf nie zawiera jeszcze klucza firmy – użytkownik musi raz odblokować go w aplikacji "
+                           "po włączeniu odzyskiwania dostępu."))
     if org.get("key_id") != key_id:
-        raise ResetError(f"Sejf jest zabezpieczony innym kluczem firmy ({org.get('key_id')}) niż zapisany na serwerze "
-                         f"({key_id}).")
+        raise ResetError(_("Sejf jest zabezpieczony innym kluczem firmy ({vault_key}) niż zapisany na serwerze "
+                           "({server_key}).", vault_key=org.get("key_id"), server_key=key_id))
     try:
         eph_pub = _d(org["eph"])
         shared = private.exchange(X25519PublicKey.from_public_bytes(eph_pub))
@@ -203,16 +204,16 @@ def open_vault(blob: bytes, private: X25519PrivateKey) -> OpenedVault:
         dek = AESGCM(kek).decrypt(_d(org["nonce"]), _d(org["wrapped"]), b"keystead-slot:org")
         data = json.loads(AESGCM(dek).decrypt(nonce, ciphertext, aad).decode("utf-8"))
     except Exception:
-        raise ResetError("Nie udało się odszyfrować sejfu kluczem firmy – plik uszkodzony lub zmodyfikowany.")
+        raise ResetError(_("Nie udało się odszyfrować sejfu kluczem firmy – plik uszkodzony lub zmodyfikowany."))
     if not isinstance(data, dict):
-        raise ResetError("Nieprawidłowa zawartość sejfu.")
+        raise ResetError(_("Nieprawidłowa zawartość sejfu."))
     return OpenedVault(data, dek, slots)
 
 
 def reset_password(blob: bytes, private: X25519PrivateKey, temp_password: str) -> bytes:
     """Nowa wersja sejfu otwierana hasłem tymczasowym; aplikacja wymusi ustawienie własnego hasła."""
     if len(temp_password or "") < MIN_TEMP_PASSWORD:
-        raise ResetError(f"Hasło tymczasowe musi mieć co najmniej {MIN_TEMP_PASSWORD} znaków.")
+        raise ResetError(_("Hasło tymczasowe musi mieć co najmniej {n} znaków.", n=MIN_TEMP_PASSWORD))
     vault = open_vault(blob, private)
     settings = vault.data.get("settings") if isinstance(vault.data.get("settings"), dict) else {}
     settings[FORCE_CHANGE_KEY] = True

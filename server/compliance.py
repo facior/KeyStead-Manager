@@ -15,35 +15,40 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from server.report_pdf import _PL, _find_fonts, org_rows, org_summary
+from server.i18n import N_, _
+from server.report_pdf import _PL, _find_fonts, fmt_datetime, fmt_iso_date, org_rows, org_summary
 
 # Środki z art. 21 ust. 2 dyrektywy NIS2 (wdrażane w Polsce ustawą o krajowym systemie cyberbezpieczeństwa)
+# Teksty stałych modułu są tylko oznaczone (N_) – tłumaczone przy budowaniu PDF w języku administratora.
 NIS2 = {
-    "a": "art. 21 ust. 2 lit. a – polityki bezpieczeństwa systemów informacyjnych",
-    "b": "art. 21 ust. 2 lit. b – obsługa incydentów",
-    "c": "art. 21 ust. 2 lit. c – ciągłość działania, kopie zapasowe",
-    "e": "art. 21 ust. 2 lit. e – bezpieczeństwo utrzymania systemów (aktualizacje)",
-    "g": "art. 21 ust. 2 lit. g – cyberhigiena",
-    "h": "art. 21 ust. 2 lit. h – kryptografia i szyfrowanie",
-    "i": "art. 21 ust. 2 lit. i – kontrola dostępu, zasoby ludzkie, zarządzanie aktywami",
-    "j": "art. 21 ust. 2 lit. j – uwierzytelnianie wieloskładnikowe",
+    "a": N_("art. 21 ust. 2 lit. a – polityki bezpieczeństwa systemów informacyjnych"),
+    "b": N_("art. 21 ust. 2 lit. b – obsługa incydentów"),
+    "c": N_("art. 21 ust. 2 lit. c – ciągłość działania, kopie zapasowe"),
+    "e": N_("art. 21 ust. 2 lit. e – bezpieczeństwo utrzymania systemów (aktualizacje)"),
+    "g": N_("art. 21 ust. 2 lit. g – cyberhigiena"),
+    "h": N_("art. 21 ust. 2 lit. h – kryptografia i szyfrowanie"),
+    "i": N_("art. 21 ust. 2 lit. i – kontrola dostępu, zasoby ludzkie, zarządzanie aktywami"),
+    "j": N_("art. 21 ust. 2 lit. j – uwierzytelnianie wieloskładnikowe"),
 }
-SCORE_NAMES = {0: "bardzo słabe", 1: "słabe", 2: "średnie", 3: "silne", 4: "bardzo silne"}
+SCORE_NAMES = {0: N_("bardzo słabe"), 1: N_("słabe"), 2: N_("średnie"), 3: N_("silne"), 4: N_("bardzo silne")}
+
+# Wagi ustaleń – wartości porównywane (sortowanie, kolory); tłumaczone dopiero przy wyświetleniu
+HIGH, MEDIUM, LOW = N_("wysoka"), N_("średnia"), N_("niska")
 
 EVENT_GROUPS = [
-    ("Logowania do panelu administratora", ["admin_login"]),
-    ("Nieudane logowania do panelu", ["admin_login_failed", "admin_setup_failed"]),
-    ("Blokady po serii nieudanych prób", ["admin_login_blocked", "api_ip_blocked", "enroll_ip_blocked", "enroll_code_burned"]),
-    ("Dodane urządzenia", ["device_enrolled"]),
-    ("Odcięte urządzenia", ["device_revoked", "devices_revoked_all"]),
-    ("Utworzone / zablokowane / usunięte konta", ["user_created", "user_disabled", "user_deleted"]),
-    ("Odejścia pracowników", ["user_offboarded"]),
-    ("Reset hasła / odzyskanie dostępu przez administratora", ["vault_password_reset_by_admin", "vault_recovered_by_admin"]),
-    ("Zmiany ustawień i polityk", ["settings_changed", "recovery_settings_changed", "recovery_escrow_set", "recovery_escrow_removed"]),
-    ("Zmiany administratorów", ["admin_created", "admin_invited", "admin_deleted", "admin_password_changed", "admin_reset"]),
-    ("Kopie zapasowe wykonane / nieudane", ["backup_created", "backup_failed"]),
-    ("Aktualizacje serwera", ["update_finished", "rollback_requested"]),
-    ("Eksport dziennika i raportów", ["audit_exported", "report_pdf_downloaded", "compliance_report_downloaded"]),
+    (N_("Logowania do panelu administratora"), ["admin_login"]),
+    (N_("Nieudane logowania do panelu"), ["admin_login_failed", "admin_setup_failed"]),
+    (N_("Blokady po serii nieudanych prób"), ["admin_login_blocked", "api_ip_blocked", "enroll_ip_blocked", "enroll_code_burned"]),
+    (N_("Dodane urządzenia"), ["device_enrolled"]),
+    (N_("Odcięte urządzenia"), ["device_revoked", "devices_revoked_all"]),
+    (N_("Utworzone / zablokowane / usunięte konta"), ["user_created", "user_disabled", "user_deleted"]),
+    (N_("Odejścia pracowników"), ["user_offboarded"]),
+    (N_("Reset hasła / odzyskanie dostępu przez administratora"), ["vault_password_reset_by_admin", "vault_recovered_by_admin"]),
+    (N_("Zmiany ustawień i polityk"), ["settings_changed", "recovery_settings_changed", "recovery_escrow_set", "recovery_escrow_removed"]),
+    (N_("Zmiany administratorów"), ["admin_created", "admin_invited", "admin_deleted", "admin_password_changed", "admin_reset"]),
+    (N_("Kopie zapasowe wykonane / nieudane"), ["backup_created", "backup_failed"]),
+    (N_("Aktualizacje serwera"), ["update_finished", "rollback_requested"]),
+    (N_("Eksport dziennika i raportów"), ["audit_exported", "report_pdf_downloaded", "compliance_report_downloaded"]),
 ]
 
 
@@ -109,53 +114,58 @@ def collect(ctx, period_days: int, server_version: str, tls: bool, public_url: s
 
 
 def findings(d: Dict[str, Any], now: datetime) -> List[Tuple[str, str, str]]:
-    """(waga, ustalenie, zalecenie) – automatyczne wnioski z ustawień i stanu systemu."""
+    """(waga, ustalenie, zalecenie) – automatyczne wnioski z ustawień i stanu systemu.
+
+    Waga to stała HIGH / MEDIUM / LOW (tłumaczona przy wyświetleniu), ustalenie i zalecenie są już przetłumaczone
+    na język bieżącego zapytania (collect() działa w zapytaniu administratora)."""
     out: List[Tuple[str, str, str]] = []
     p, s, b = d["policy"], d["summary"], d["backups"]
     active_users = [u for u in d["users"] if not u["disabled"]]
     no_2fa = [u for u in active_users if not u["has_2fa"]]
     if not p.get("require_user_2fa") and no_2fa:
-        out.append(("wysoka", f"{len(no_2fa)} aktywnych kont bez drugiego składnika (2FA) przy dodawaniu urządzeń.",
-                    "Włącz w Ustawieniach „Wymagaj 2FA użytkownika przy dodawaniu nowych urządzeń”."))
+        out.append((HIGH, _("{n} aktywnych kont bez drugiego składnika (2FA) przy dodawaniu urządzeń.", n=len(no_2fa)),
+                    _("Włącz w Ustawieniach „Wymagaj 2FA użytkownika przy dodawaniu nowych urządzeń”.")))
     if not b["enabled"]:
-        out.append(("wysoka", "Automatyczne kopie zapasowe serwera są wyłączone.", "Włącz codzienne kopie w zakładce Kopie."))
+        out.append((HIGH, _("Automatyczne kopie zapasowe serwera są wyłączone."), _("Włącz codzienne kopie w zakładce Kopie.")))
     elif not b["last"] or now - b["last"] > timedelta(hours=48) or not b["last_ok"]:
-        out.append(("wysoka", "Brak udanej kopii zapasowej serwera z ostatnich 48 godzin.",
-                    "Sprawdź zakładkę Kopie i miejsce na dysku; wykonaj kopię ręcznie."))
-    out.append(("średnia", "Kopie zapasowe są przechowywane na tym samym serwerze co dane.",
-                "Regularnie kopiuj pliki kopii poza serwer (inny dysk, NAS lub chmura) – zasada 3-2-1."))
+        out.append((HIGH, _("Brak udanej kopii zapasowej serwera z ostatnich 48 godzin."),
+                    _("Sprawdź zakładkę Kopie i miejsce na dysku; wykonaj kopię ręcznie.")))
+    out.append((MEDIUM, _("Kopie zapasowe są przechowywane na tym samym serwerze co dane."),
+                _("Regularnie kopiuj pliki kopii poza serwer (inny dysk, NAS lub chmura) – zasada 3-2-1.")))
     if s.get("breached"):
-        out.append(("wysoka", f"{s['breached']} haseł występuje w znanych wyciekach danych.",
-                    "Poproś użytkowników o zmianę tych haseł (Raport → „Kto wymaga uwagi”)."))
+        out.append((HIGH, _("{n} haseł występuje w znanych wyciekach danych.", n=s["breached"]),
+                    _("Poproś użytkowników o zmianę tych haseł (Raport → „Kto wymaga uwagi”).")))
     if int(p.get("min_master_score") or 0) < 2:
-        out.append(("średnia", "Minimalna siła hasła głównego jest niższa niż „średnie”.",
-                    "Ustaw minimalną siłę hasła głównego na co najmniej „średnie”."))
+        out.append((MEDIUM, _("Minimalna siła hasła głównego jest niższa niż „średnie”."),
+                    _("Ustaw minimalną siłę hasła głównego na co najmniej „średnie”.")))
     if not p.get("max_auto_lock_minutes") or int(p.get("max_auto_lock_minutes")) > 15:
-        out.append(("średnia", "Automatyczna blokada sejfu jest dłuższa niż 15 minut lub nieograniczona.",
-                    "Ogranicz maksymalny czas do automatycznej blokady do 15 minut lub krócej."))
+        out.append((MEDIUM, _("Automatyczna blokada sejfu jest dłuższa niż 15 minut lub nieograniczona."),
+                    _("Ogranicz maksymalny czas do automatycznej blokady do 15 minut lub krócej.")))
     if p.get("allow_never_lock"):
-        out.append(("średnia", "Użytkownicy mogą całkowicie wyłączyć automatyczną blokadę.", "Wyłącz opcję „Nigdy”."))
+        out.append((MEDIUM, _("Użytkownicy mogą całkowicie wyłączyć automatyczną blokadę."), _("Wyłącz opcję „Nigdy”.")))
     if not d["recovery"]["enabled"]:
-        out.append(("niska", "Odzyskiwanie dostępu przez firmę jest wyłączone.",
-                    "Włącz odzyskiwanie (Ustawienia → Odzyskiwanie dostępu), aby nie tracić danych po zapomnieniu hasła."))
+        out.append((LOW, _("Odzyskiwanie dostępu przez firmę jest wyłączone."),
+                    _("Włącz odzyskiwanie (Ustawienia → Odzyskiwanie dostępu), aby nie tracić danych po zapomnieniu hasła.")))
     stale = sum(u["stale_devices"] for u in active_users)
     if stale:
-        out.append(("niska", f"{stale} urządzeń nie łączyło się z serwerem od ponad 90 dni.",
-                    "Odetnij nieużywane urządzenia na kartach użytkowników."))
+        out.append((LOW, _("{n} urządzeń nie łączyło się z serwerem od ponad 90 dni.", n=stale),
+                    _("Odetnij nieużywane urządzenia na kartach użytkowników.")))
     if d["offboardings"]:
         left = sum(o["todo"] for o in d["offboardings"])
-        out.append(("średnia", f"Niezakończone odejścia pracowników: {len(d['offboardings'])} ({left} haseł do zmiany).",
-                    "Dokończ zmianę haseł na kartach odchodzących pracowników."))
+        out.append((MEDIUM, _("Niezakończone odejścia pracowników: {count} ({left} haseł do zmiany).",
+                              count=len(d["offboardings"]), left=left),
+                    _("Dokończ zmianę haseł na kartach odchodzących pracowników.")))
     if d["latest_version"] and d["latest_version"] != d["server_version"]:
-        out.append(("średnia", f"Dostępna nowsza wersja serwera ({d['latest_version']}).", "Zaktualizuj serwer z panelu."))
+        out.append((MEDIUM, _("Dostępna nowsza wersja serwera ({version}).", version=d["latest_version"]),
+                    _("Zaktualizuj serwer z panelu.")))
     if not d["tls"]:
-        out.append(("wysoka", "Panel i API nie korzystają z szyfrowanego połączenia HTTPS.",
-                    "Uruchom serwer z certyfikatem TLS lub przez Tailscale (HTTPS)."))
+        out.append((HIGH, _("Panel i API nie korzystają z szyfrowanego połączenia HTTPS."),
+                    _("Uruchom serwer z certyfikatem TLS lub przez Tailscale (HTTPS).")))
     missing = sum(1 for u in active_users if not u.get("report"))
     if missing:
-        out.append(("niska", f"{missing} aktywnych kont nie przesłało raportu bezpieczeństwa haseł.",
-                    "Upewnij się, że użytkownicy korzystają z aktualnej aplikacji i że zbieranie raportów jest włączone."))
-    order = {"wysoka": 0, "średnia": 1, "niska": 2}
+        out.append((LOW, _("{n} aktywnych kont nie przesłało raportu bezpieczeństwa haseł.", n=missing),
+                    _("Upewnij się, że użytkownicy korzystają z aktualnej aplikacji i że zbieranie raportów jest włączone.")))
+    order = {HIGH: 0, MEDIUM: 1, LOW: 2}
     return sorted(out, key=lambda f: order[f[0]])
 
 
@@ -248,12 +258,12 @@ class _Doc:
             pdf.ln()
         pdf.set_text_color(30, 41, 59)
         if not rows:
-            pdf.cell(0, 6, self.t("brak"), new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(0, 6, self.t(_("brak")), new_x="LMARGIN", new_y="NEXT")
 
     def findings(self, items: List[Tuple[str, str, str]]):
         """Ustalenia jako karty: waga (kolor), opis i zalecenie – pełny tekst, bez ucinania."""
         pdf = self.pdf
-        colors = {"wysoka": (225, 29, 72), "średnia": (217, 119, 6), "niska": (100, 116, 139)}
+        colors = {HIGH: (225, 29, 72), MEDIUM: (217, 119, 6), LOW: (100, 116, 139)}
         pdf.ln(1)
         for weight, issue, advice in items:
             if pdf.get_y() > 262:
@@ -263,7 +273,7 @@ class _Doc:
             pdf.set_text_color(255, 255, 255)
             pdf.set_font(self.family, "B", 7.5)
             pdf.set_xy(14, y + 0.6)
-            pdf.cell(17, 4.6, self.t(weight.upper()), fill=True, align="C")
+            pdf.cell(17, 4.6, self.t(_(weight).upper()), fill=True, align="C")
             pdf.set_text_color(30, 41, 59)
             pdf.set_font(self.family, "B", 9)
             pdf.set_xy(34, y)
@@ -271,7 +281,7 @@ class _Doc:
             pdf.set_x(34)
             pdf.set_font(self.family, "", 8.5)
             pdf.set_text_color(71, 85, 105)
-            pdf.multi_cell(0, 4.6, self.t("Zalecenie: " + advice), new_x="LMARGIN", new_y="NEXT", align="L")
+            pdf.multi_cell(0, 4.6, self.t(_("Zalecenie: {advice}", advice=advice)), new_x="LMARGIN", new_y="NEXT", align="L")
             pdf.set_text_color(30, 41, 59)
             pdf.ln(1.8)
 
@@ -280,182 +290,211 @@ class _Doc:
 
 
 def _yes(v) -> str:
-    return "tak" if v else "nie"
+    return _("tak") if v else _("nie")
 
 
 def _limit(v, unit: str) -> str:
-    return "bez limitu" if not v else f"{v} {unit}"
+    """Wartość z jednostką (jednostkę podaje wywołujący – już przetłumaczoną) albo „bez limitu”."""
+    return _("bez limitu") if not v else f"{v} {unit}"
 
 
 def _dt(d: Optional[datetime]) -> str:
-    return d.astimezone().strftime("%d.%m.%Y %H:%M") if d else "—"
+    return fmt_datetime(d.astimezone()) if d else "—"
 
 
 # --------------------------------------------------------------------- 1. raport zgodności
 def build_compliance_pdf(d: Dict[str, Any]) -> bytes:
     p, s, b = d["policy"], d["summary"], d["backups"]
-    company = d["company"] or "Organizacja"
-    doc = _Doc("Raport zgodności – zarządzanie hasłami",
-               f"{company}  ·  okres: ostatnie {d['period_days']} dni  ·  wygenerowano {_dt(d['generated_at'])}")
-    doc.p("Raport opisuje stan techniczny i organizacyjny systemu zarządzania hasłami KeyStead jako dowód stosowania "
-          "środków z art. 21 dyrektywy NIS2 (ustawa o krajowym systemie cyberbezpieczeństwa) oraz art. 32 RODO. "
-          "Nie zawiera haseł ani nazw kont zapisanych w sejfach – serwer ich nie zna (szyfrowanie end-to-end).", 9, True)
+    company = d["company"] or _("Organizacja")
+    doc = _Doc(_("Raport zgodności – zarządzanie hasłami"),
+               _("{company}  ·  okres: ostatnie {days} dni  ·  wygenerowano {date}",
+                 company=company, days=d["period_days"], date=_dt(d["generated_at"])))
+    doc.p(_("Raport opisuje stan techniczny i organizacyjny systemu zarządzania hasłami KeyStead jako dowód stosowania "
+            "środków z art. 21 dyrektywy NIS2 (ustawa o krajowym systemie cyberbezpieczeństwa) oraz art. 32 RODO. "
+            "Nie zawiera haseł ani nazw kont zapisanych w sejfach – serwer ich nie zna (szyfrowanie end-to-end)."), 9, True)
 
-    doc.h("1. Podsumowanie i zalecenia")
-    high = sum(1 for f in d["findings"] if f[0] == "wysoka")
-    doc.kv([("Aktywne konta / wszystkie", f"{s['active_users']} / {s['users']}"),
-            ("Średni wynik higieny haseł", f"{s['avg_score']}/100" if s["avg_score"] is not None else "brak raportów"),
-            ("Ustalenia o wysokiej wadze", str(high))])
+    doc.h(_("1. Podsumowanie i zalecenia"))
+    high = sum(1 for f in d["findings"] if f[0] == HIGH)
+    doc.kv([(_("Aktywne konta / wszystkie"), f"{s['active_users']} / {s['users']}"),
+            (_("Średni wynik higieny haseł"), f"{s['avg_score']}/100" if s["avg_score"] is not None else _("brak raportów")),
+            (_("Ustalenia o wysokiej wadze"), str(high))])
     if d["findings"]:
         doc.findings(d["findings"])
     else:
-        doc.p("Brak ustaleń – konfiguracja zgodna z zaleceniami.", 9)
+        doc.p(_("Brak ustaleń – konfiguracja zgodna z zaleceniami."), 9)
 
-    doc.h("2. Polityka haseł i dostępu (wymuszana w aplikacji)", NIS2["a"] + "; " + NIS2["i"])
+    doc.h(_("2. Polityka haseł i dostępu (wymuszana w aplikacji)"), _(NIS2["a"]) + "; " + _(NIS2["i"]))
+    if d["recovery"]["enabled"]:
+        recovery = _("włączone") + (" " + _("(klucz na serwerze, hasło działu IT)") if d["recovery"]["escrow"] else "")
+    else:
+        recovery = _("wyłączone")
     doc.kv([
-        ("Minimalna siła hasła głównego", SCORE_NAMES.get(int(p.get("min_master_score") or 0), "—")),
-        ("Automatyczna blokada sejfu (maks.)", _limit(p.get("max_auto_lock_minutes"), "min")),
-        ("Możliwość wyłączenia blokady", _yes(p.get("allow_never_lock"))),
-        ("Czyszczenie schowka (maks.)", _limit(p.get("max_clipboard_seconds"), "s")),
-        ("Praca bez połączenia z serwerem (maks.)", _limit(p.get("max_offline_hours"), "godz.")),
-        ("Limit urządzeń na użytkownika", _limit(p.get("max_devices_per_user"), "")),
-        ("Prywatne kopie sejfu (USB, prywatne chmury)", "dozwolone" if p.get("allow_personal_backups") else "zablokowane"),
-        ("Odzyskiwanie dostępu przez firmę", "włączone" + (" (klucz na serwerze, hasło działu IT)" if d["recovery"]["escrow"] else "")
-         if d["recovery"]["enabled"] else "wyłączone"),
+        (_("Minimalna siła hasła głównego"), _(SCORE_NAMES.get(int(p.get("min_master_score") or 0), "—"))),
+        (_("Automatyczna blokada sejfu (maks.)"), _limit(p.get("max_auto_lock_minutes"), "min")),
+        (_("Możliwość wyłączenia blokady"), _yes(p.get("allow_never_lock"))),
+        (_("Czyszczenie schowka (maks.)"), _limit(p.get("max_clipboard_seconds"), "s")),
+        (_("Praca bez połączenia z serwerem (maks.)"), _limit(p.get("max_offline_hours"), _("godz."))),
+        (_("Limit urządzeń na użytkownika"), _limit(p.get("max_devices_per_user"), "")),
+        (_("Prywatne kopie sejfu (USB, prywatne chmury)"), _("dozwolone") if p.get("allow_personal_backups") else _("zablokowane")),
+        (_("Odzyskiwanie dostępu przez firmę"), recovery),
     ])
 
-    doc.h("3. Uwierzytelnianie wieloskładnikowe", NIS2["j"])
+    doc.h(_("3. Uwierzytelnianie wieloskładnikowe"), _(NIS2["j"]))
     doc.kv([
-        ("Administratorzy panelu", "hasło + kod TOTP (obowiązkowo dla każdego konta)"),
-        ("2FA wymagane przy dodawaniu urządzenia", _yes(p.get("require_user_2fa"))),
-        ("Konta użytkowników z włączonym 2FA", f"{s['users_2fa']} / {s['users']}"),
-        ("Odblokowanie Windows Hello (biometria/PIN)", ("dozwolone, hasło główne co " + str(p.get("quick_unlock_days")) + " dni")
-         if p.get("allow_quick_unlock") else "zablokowane"),
-        ("Urządzenia", "każde urządzenie aktywowane jednorazowym kodem od administratora; dostęp można odciąć w każdej chwili"),
+        (_("Administratorzy panelu"), _("hasło + kod TOTP (obowiązkowo dla każdego konta)")),
+        (_("2FA wymagane przy dodawaniu urządzenia"), _yes(p.get("require_user_2fa"))),
+        (_("Konta użytkowników z włączonym 2FA"), f"{s['users_2fa']} / {s['users']}"),
+        (_("Odblokowanie Windows Hello (biometria/PIN)"),
+         _("dozwolone, hasło główne co {days} dni", days=p.get("quick_unlock_days"))
+         if p.get("allow_quick_unlock") else _("zablokowane")),
+        (_("Urządzenia"), _("każde urządzenie aktywowane jednorazowym kodem od administratora; dostęp można odciąć w każdej chwili")),
     ])
 
-    doc.h("4. Konta, urządzenia i uprawnienia", NIS2["i"])
-    doc.table([("Użytkownik", 52), ("Stan", 22), ("2FA", 12), ("Urządz.", 15), ("Nieakt. >90 d", 22), ("Wynik", 15), ("Ostatnia aktywność", 44)],
-              [[u["name"], "zablokowane" if u["disabled"] else "aktywne", _yes(u["has_2fa"]), u["devices"], u["stale_devices"],
+    doc.h(_("4. Konta, urządzenia i uprawnienia"), _(NIS2["i"]))
+    col_2fa, col_stale, no = "2FA", _("Nieakt. >90 d"), _yes(False)
+    doc.table([(_("Użytkownik"), 52), (_("Stan"), 22), (col_2fa, 12), (_("Urządz."), 15), (col_stale, 22), (_("Wynik"), 15),
+               (_("Ostatnia aktywność"), 44)],
+              [[u["name"], _("zablokowane") if u["disabled"] else _("aktywne"), _yes(u["has_2fa"]), u["devices"], u["stale_devices"],
                 (u.get("report") or {}).get("score", "—"), _dt(_parse(u["last_seen"]))] for u in d["users"]],
-              highlight=lambda n, v: (n == "2FA" and v == "nie") or (n == "Nieakt. >90 d" and isinstance(v, int) and v > 0))
+              highlight=lambda n, v: (n == col_2fa and v == no) or (n == col_stale and isinstance(v, int) and v > 0))
     doc.pdf.ln(2)
-    doc.table([("Administrator", 60), ("Rola", 50), ("Utworzono", 72)],
-              [[a["username"], "administrator" if a["role"] == "admin" else "pomoc techniczna", (a.get("created_at") or "")[:10]]
+    doc.table([(_("Administrator"), 60), (_("Rola"), 50), (_("Utworzono"), 72)],
+              [[a["username"], _("administrator") if a["role"] == "admin" else _("pomoc techniczna"),
+                (a.get("created_at") or "")[:10]]
                for a in d["admins"]])
     if d["offboardings"]:
         doc.pdf.ln(2)
-        doc.p("Odejścia pracowników w toku (lista haseł do zmiany):", 9)
-        doc.table([("Konto", 70), ("Rozpoczęte", 50), ("Pozycji", 30), ("Do zmiany", 32)],
+        doc.p(_("Odejścia pracowników w toku (lista haseł do zmiany):"), 9)
+        doc.table([(_("Konto"), 70), (_("Rozpoczęte"), 50), (_("Pozycji"), 30), (_("Do zmiany"), 32)],
                   [[o["user_id"], o["started_at"][:10], o["items"], o["todo"]] for o in d["offboardings"]])
 
-    doc.h("5. Higiena haseł (cyberhigiena)", NIS2["g"])
-    doc.p("Dane z audytów wykonywanych lokalnie w aplikacjach (wyłącznie liczby).", 8.5, True)
-    doc.kv([("Hasła w znanych wyciekach (HIBP)", str(s["breached"])), ("Hasła słabe", str(s["weak"])),
-            ("Hasła powtórzone", str(s["reused"])), ("Hasła niezmieniane > 180 dni", str(s["stale"])),
-            ("Konta bez 2FA w serwisach, które je oferują", str(s["missing_totp"])),
-            ("Użytkownicy z raportem", f"{s['reports']} / {s['users']}")])
+    doc.h(_("5. Higiena haseł (cyberhigiena)"), _(NIS2["g"]))
+    doc.p(_("Dane z audytów wykonywanych lokalnie w aplikacjach (wyłącznie liczby)."), 8.5, True)
+    doc.kv([(_("Hasła w znanych wyciekach (HIBP)"), str(s["breached"])), (_("Hasła słabe"), str(s["weak"])),
+            (_("Hasła powtórzone"), str(s["reused"])), (_("Hasła niezmieniane > 180 dni"), str(s["stale"])),
+            (_("Konta bez 2FA w serwisach, które je oferują"), str(s["missing_totp"])),
+            (_("Użytkownicy z raportem"), f"{s['reports']} / {s['users']}")])
 
-    doc.h("6. Kopie zapasowe i ciągłość działania", NIS2["c"])
-    doc.kv([("Automatyczne kopie serwera", f"codziennie o {b['hour']}:00, przechowywanych {b['keep']} kopii" if b["enabled"] else "wyłączone"),
-            ("Liczba kopii / ostatnia kopia", f"{b['count']} / {_dt(b['last'])}"),
-            ("Historia wersji sejfu użytkownika", f"{b['history']} ostatnich wersji + ostatnia z każdego z 30 dni"),
-            ("Przywracanie", "dowolnej wersji sejfu z panelu; całego serwera z kopii (kopie zawierają tylko dane zaszyfrowane)")])
+    doc.h(_("6. Kopie zapasowe i ciągłość działania"), _(NIS2["c"]))
+    doc.kv([(_("Automatyczne kopie serwera"),
+             _("codziennie o {hour}:00, przechowywanych {keep} kopii", hour=b["hour"], keep=b["keep"])
+             if b["enabled"] else _("wyłączone")),
+            (_("Liczba kopii / ostatnia kopia"), f"{b['count']} / {_dt(b['last'])}"),
+            (_("Historia wersji sejfu użytkownika"), _("{n} ostatnich wersji + ostatnia z każdego z 30 dni", n=b["history"])),
+            (_("Przywracanie"), _("dowolnej wersji sejfu z panelu; całego serwera z kopii (kopie zawierają tylko dane zaszyfrowane)"))])
 
-    doc.h("7. Kryptografia", NIS2["h"] + "; RODO art. 32 ust. 1 lit. a")
-    doc.kv([("Szyfrowanie sejfów", "AES-256-GCM, klucz z hasła głównego: Argon2id (64 MB, 3 iteracje)"),
-            ("Model", "end-to-end: szyfrowanie na urządzeniu użytkownika, serwer przechowuje wyłącznie szyfrogram"),
-            ("Załączniki", "osobny klucz AES-256-GCM dla każdego pliku"),
-            ("Połączenie z serwerem", "HTTPS (TLS)" + (f" – {d['public_url']}" if d["public_url"] else "") if d["tls"] else "BEZ szyfrowania TLS"),
-            ("Odzyskiwanie przez firmę", "klucz X25519 firmy (dostęp wymaga hasła działu IT lub pliku klucza)")])
+    doc.h(_("7. Kryptografia"), _(NIS2["h"]) + "; " + _("RODO art. 32 ust. 1 lit. a"))
+    if d["tls"]:
+        connection = "HTTPS (TLS)" + (f" – {d['public_url']}" if d["public_url"] else "")
+    else:
+        connection = _("BEZ szyfrowania TLS")
+    doc.kv([(_("Szyfrowanie sejfów"), _("AES-256-GCM, klucz z hasła głównego: Argon2id (64 MB, 3 iteracje)")),
+            (_("Model"), _("end-to-end: szyfrowanie na urządzeniu użytkownika, serwer przechowuje wyłącznie szyfrogram")),
+            (_("Załączniki"), _("osobny klucz AES-256-GCM dla każdego pliku")),
+            (_("Połączenie z serwerem"), connection),
+            (_("Odzyskiwanie przez firmę"), _("klucz X25519 firmy (dostęp wymaga hasła działu IT lub pliku klucza)"))])
 
-    doc.h("8. Utrzymanie i aktualizacje", NIS2["e"])
-    doc.kv([("Wersja serwera", d["server_version"] + (f" (dostępna {d['latest_version']})" if d["latest_version"] and d["latest_version"] != d["server_version"] else " (aktualna)")),
-            ("Weryfikacja aktualizacji", "podpis Ed25519 każdego wydania serwera i aplikacji; blokada instalacji starszych wersji")])
+    doc.h(_("8. Utrzymanie i aktualizacje"), _(NIS2["e"]))
+    if d["latest_version"] and d["latest_version"] != d["server_version"]:
+        version = d["server_version"] + " " + _("(dostępna {version})", version=d["latest_version"])
+    else:
+        version = d["server_version"] + " " + _("(aktualna)")
+    doc.kv([(_("Wersja serwera"), version),
+            (_("Weryfikacja aktualizacji"), _("podpis Ed25519 każdego wydania serwera i aplikacji; blokada instalacji starszych wersji"))])
 
-    doc.h("9. Rozliczalność – dziennik zdarzeń", NIS2["b"] + "; RODO art. 5 ust. 2")
-    since_pl = ".".join(reversed(d["since"].split("-")))
-    doc.p(f"Zdarzenia od {since_pl} (dziennik niezmienialny z poziomu panelu, eksport CSV w zakładce Dziennik).", 8.5, True)
-    doc.table([("Rodzaj zdarzenia", 140), ("Liczba", 42)], [[label, n] for label, n in d["event_stats"]])
+    doc.h(_("9. Rozliczalność – dziennik zdarzeń"), _(NIS2["b"]) + "; " + _("RODO art. 5 ust. 2"))
+    doc.p(_("Zdarzenia od {date} (dziennik niezmienialny z poziomu panelu, eksport CSV w zakładce Dziennik).",
+            date=fmt_iso_date(d["since"])), 8.5, True)
+    doc.table([(_("Rodzaj zdarzenia"), 140), (_("Liczba"), 42)], [[_(label), n] for label, n in d["event_stats"]])
     if d["security_events"]:
         doc.pdf.ln(2)
-        doc.p("Zdarzenia istotne dla bezpieczeństwa (najnowsze):", 9)
-        doc.table([("Czas", 34), ("Zdarzenie", 58), ("Kto", 40), ("Szczegóły", 50)],
+        doc.p(_("Zdarzenia istotne dla bezpieczeństwa (najnowsze):"), 9)
+        doc.table([(_("Czas"), 34), (_("Zdarzenie"), 58), (_("Kto"), 40), (_("Szczegóły"), 50)],
                   [[e.get("time", "")[:16].replace("T", " "), e.get("event", ""), e.get("actor", ""),
                     ", ".join(f"{k}={v}" for k, v in e.items() if k not in ("time", "event", "actor", "ip"))]
                    for e in d["security_events"]])
 
     doc.pdf.ln(4)
-    doc.p("Raport wygenerowany automatycznie przez KeyStead Server na podstawie bieżącej konfiguracji i dziennika zdarzeń. "
-          "Stanowi materiał dowodowy dla audytu i nie zastępuje oceny ryzyka ani opinii prawnej.", 7.5, True)
+    doc.p(_("Raport wygenerowany automatycznie przez KeyStead Server na podstawie bieżącej konfiguracji i dziennika zdarzeń. "
+            "Stanowi materiał dowodowy dla audytu i nie zastępuje oceny ryzyka ani opinii prawnej."), 7.5, True)
     return doc.output()
 
 
 # --------------------------------------------------------------------- 2. polityka haseł
 def build_policy_pdf(d: Dict[str, Any]) -> bytes:
     p = d["policy"]
-    company = d["company"] or "[nazwa organizacji]"
-    doc = _Doc("Polityka zarządzania hasłami", f"{company}  ·  wersja z {d['generated_at'].astimezone():%d.%m.%Y}")
+    company = d["company"] or _("[nazwa organizacji]")
+    doc = _Doc(_("Polityka zarządzania hasłami"),
+               _("{company}  ·  wersja z {date}", company=company, date=fmt_datetime(d["generated_at"].astimezone(), time=False)))
+
+    lock = _("Sejf blokuje się automatycznie po maksymalnie {limit} bezczynności",
+             limit=_limit(p.get("max_auto_lock_minutes"), _("minutach")))
+    if p.get("allow_never_lock"):
+        lock += " " + _("(użytkownik może wyłączyć blokadę – zalecane jest jej pozostawienie)")
+    lock += " " + _("oraz przy blokadzie komputera.")
+    lock += " " + _("Skopiowane hasła są usuwane ze schowka po {limit}.", limit=_limit(p.get("max_clipboard_seconds"), "s"))
+    lock += " " + _("Praca bez połączenia z serwerem jest możliwa przez maksymalnie {limit}.",
+                    limit=_limit(p.get("max_offline_hours"), _("godz.")))
+    lock += " " + (_("Odblokowanie Windows Hello jest dozwolone, przy czym hasło główne należy wpisać co {days} dni.",
+                     days=p.get("quick_unlock_days"))
+                   if p.get("allow_quick_unlock") else _("Odblokowanie biometryczne (Windows Hello) jest niedozwolone."))
+
+    devices = _("Dostęp do sejfu mają wyłącznie urządzenia aktywowane jednorazowym kodem wydanym przez administratora "
+                "(limit: {limit}).", limit=_limit(p.get("max_devices_per_user"), _("urządzeń na osobę")))
+    if p.get("require_user_2fa"):
+        devices += " " + _("Dodanie urządzenia wymaga kodu z aplikacji uwierzytelniającej (2FA).")
+    devices += " " + _("Utratę lub kradzież urządzenia należy niezwłocznie zgłosić administratorowi, który odcina jego dostęp.")
 
     sections = [
-        ("§1. Cel i zakres",
-         f"Polityka określa zasady tworzenia, przechowywania i udostępniania haseł w {company}. Obowiązuje wszystkich "
-         "pracowników i współpracowników korzystających z systemów organizacji. Wspiera realizację środków z art. 21 "
-         "dyrektywy NIS2 (ustawa o krajowym systemie cyberbezpieczeństwa) oraz art. 32 RODO."),
-        ("§2. Menedżer haseł",
-         "Hasła służbowe przechowuje się wyłącznie w menedżerze haseł KeyStead Manager połączonym z serwerem organizacji. "
-         "Zabrania się zapisywania haseł w plikach, notatkach, przeglądarkach internetowych, na kartkach oraz przesyłania ich "
-         "pocztą e-mail lub komunikatorami. Sejf jest szyfrowany na urządzeniu użytkownika (AES-256-GCM, Argon2id)."),
-        ("§3. Hasło główne",
-         f"Hasło główne do sejfu musi mieć siłę co najmniej „{SCORE_NAMES.get(int(p.get('min_master_score') or 0), 'średnie')}” "
-         "według miernika aplikacji, nie może być używane w żadnym innym miejscu i jest znane wyłącznie użytkownikowi. "
-         "Zaleca się frazę złożoną z kilku losowych słów. Hasło słabsze od wymaganego trzeba zmienić przy najbliższym odblokowaniu."),
-        ("§4. Hasła do systemów i serwisów",
-         "Hasła do kont służbowych generuje się w menedżerze haseł jako losowe (min. 16 znaków), unikalne dla każdego systemu. "
-         "Tam, gdzie serwis to umożliwia, włącza się uwierzytelnianie dwuskładnikowe (kody TOTP mogą być przechowywane w sejfie). "
-         "Hasła wskazane przez aplikację jako ujawnione w wyciekach lub powtórzone należy niezwłocznie zmienić."),
-        ("§5. Ochrona sejfu",
-         f"Sejf blokuje się automatycznie po maksymalnie {_limit(p.get('max_auto_lock_minutes'), 'minutach')} bezczynności"
-         + ("" if not p.get("allow_never_lock") else " (użytkownik może wyłączyć blokadę – zalecane jest jej pozostawienie)")
-         + f" oraz przy blokadzie komputera. Skopiowane hasła są usuwane ze schowka po {_limit(p.get('max_clipboard_seconds'), 's')}. "
-         f"Praca bez połączenia z serwerem jest możliwa przez maksymalnie {_limit(p.get('max_offline_hours'), 'godz.')}."
-         + (f" Odblokowanie Windows Hello jest dozwolone, przy czym hasło główne należy wpisać co {p.get('quick_unlock_days')} dni."
-            if p.get("allow_quick_unlock") else " Odblokowanie biometryczne (Windows Hello) jest niedozwolone.")),
-        ("§6. Urządzenia",
-         f"Dostęp do sejfu mają wyłącznie urządzenia aktywowane jednorazowym kodem wydanym przez administratora "
-         f"(limit: {_limit(p.get('max_devices_per_user'), 'urządzeń na osobę')})."
-         + (" Dodanie urządzenia wymaga kodu z aplikacji uwierzytelniającej (2FA)." if p.get("require_user_2fa") else "")
-         + " Utratę lub kradzież urządzenia należy niezwłocznie zgłosić administratorowi, który odcina jego dostęp."),
-        ("§7. Kopie zapasowe",
-         "Serwer wykonuje automatyczne, zaszyfrowane kopie zapasowe i przechowuje historię wersji sejfów. "
-         + ("Użytkownicy mogą dodatkowo wykonywać prywatne kopie sejfu (wyłącznie w postaci zaszyfrowanej)."
-            if p.get("allow_personal_backups") else "Wykonywanie prywatnych kopii sejfu (USB, prywatne chmury) jest zabronione.")),
-        ("§8. Odzyskiwanie dostępu",
-         ("W razie utraty hasła głównego dostęp przywraca administrator działu IT kluczem odzyskiwania organizacji. "
-          "Użytkownik otrzymuje hasło tymczasowe i ma obowiązek niezwłocznie ustawić własne hasło główne. "
-          "Każde odzyskanie dostępu jest odnotowywane w dzienniku zdarzeń.")
+        (_("§1. Cel i zakres"),
+         _("Polityka określa zasady tworzenia, przechowywania i udostępniania haseł w {company}. Obowiązuje wszystkich "
+           "pracowników i współpracowników korzystających z systemów organizacji. Wspiera realizację środków z art. 21 "
+           "dyrektywy NIS2 (ustawa o krajowym systemie cyberbezpieczeństwa) oraz art. 32 RODO.", company=company)),
+        (_("§2. Menedżer haseł"),
+         _("Hasła służbowe przechowuje się wyłącznie w menedżerze haseł KeyStead Manager połączonym z serwerem organizacji. "
+           "Zabrania się zapisywania haseł w plikach, notatkach, przeglądarkach internetowych, na kartkach oraz przesyłania ich "
+           "pocztą e-mail lub komunikatorami. Sejf jest szyfrowany na urządzeniu użytkownika (AES-256-GCM, Argon2id).")),
+        (_("§3. Hasło główne"),
+         _("Hasło główne do sejfu musi mieć siłę co najmniej „{level}” "
+           "według miernika aplikacji, nie może być używane w żadnym innym miejscu i jest znane wyłącznie użytkownikowi. "
+           "Zaleca się frazę złożoną z kilku losowych słów. Hasło słabsze od wymaganego trzeba zmienić przy najbliższym odblokowaniu.",
+           level=_(SCORE_NAMES.get(int(p.get("min_master_score") or 0), SCORE_NAMES[2])))),
+        (_("§4. Hasła do systemów i serwisów"),
+         _("Hasła do kont służbowych generuje się w menedżerze haseł jako losowe (min. 16 znaków), unikalne dla każdego systemu. "
+           "Tam, gdzie serwis to umożliwia, włącza się uwierzytelnianie dwuskładnikowe (kody TOTP mogą być przechowywane w sejfie). "
+           "Hasła wskazane przez aplikację jako ujawnione w wyciekach lub powtórzone należy niezwłocznie zmienić.")),
+        (_("§5. Ochrona sejfu"), lock),
+        (_("§6. Urządzenia"), devices),
+        (_("§7. Kopie zapasowe"),
+         _("Serwer wykonuje automatyczne, zaszyfrowane kopie zapasowe i przechowuje historię wersji sejfów.") + " "
+         + (_("Użytkownicy mogą dodatkowo wykonywać prywatne kopie sejfu (wyłącznie w postaci zaszyfrowanej).")
+            if p.get("allow_personal_backups") else _("Wykonywanie prywatnych kopii sejfu (USB, prywatne chmury) jest zabronione."))),
+        (_("§8. Odzyskiwanie dostępu"),
+         _("W razie utraty hasła głównego dostęp przywraca administrator działu IT kluczem odzyskiwania organizacji. "
+           "Użytkownik otrzymuje hasło tymczasowe i ma obowiązek niezwłocznie ustawić własne hasło główne. "
+           "Każde odzyskanie dostępu jest odnotowywane w dzienniku zdarzeń.")
          if d["recovery"]["enabled"] else
-         "Organizacja nie przechowuje klucza odzyskiwania – utrata hasła głównego oznacza utratę sejfu. Użytkownik może utworzyć "
-         "osobisty kod odzyskiwania i przechowywać go w bezpiecznym miejscu."),
-        ("§9. Zakończenie współpracy",
-         "Przy odejściu pracownika administrator niezwłocznie blokuje jego konto i odcina wszystkie urządzenia, przekazuje "
-         "wpisy następcy oraz zmienia hasła do systemów, które były znane pracownikowi, zgodnie z listą kontrolną w panelu "
-         "administratora. Zakończenie procesu jest odnotowywane w dzienniku zdarzeń."),
-        ("§10. Monitorowanie i incydenty",
-         "Panel administratora rejestruje logowania, zmiany uprawnień, aktywacje i odcięcia urządzeń oraz operacje na sejfach. "
-         "Podejrzenie ujawnienia hasła lub przejęcia urządzenia należy zgłosić niezwłocznie; administrator może natychmiast "
-         "odciąć wszystkie urządzenia (tryb awaryjny). Raport zgodności jest generowany co najmniej raz na kwartał."),
-        ("§11. Postanowienia końcowe",
-         "Polityka wchodzi w życie z dniem zatwierdzenia i podlega przeglądowi co najmniej raz w roku oraz po każdej istotnej "
-         "zmianie konfiguracji systemu. Naruszenie zasad polityki może skutkować konsekwencjami służbowymi."),
+         _("Organizacja nie przechowuje klucza odzyskiwania – utrata hasła głównego oznacza utratę sejfu. Użytkownik może utworzyć "
+           "osobisty kod odzyskiwania i przechowywać go w bezpiecznym miejscu.")),
+        (_("§9. Zakończenie współpracy"),
+         _("Przy odejściu pracownika administrator niezwłocznie blokuje jego konto i odcina wszystkie urządzenia, przekazuje "
+           "wpisy następcy oraz zmienia hasła do systemów, które były znane pracownikowi, zgodnie z listą kontrolną w panelu "
+           "administratora. Zakończenie procesu jest odnotowywane w dzienniku zdarzeń.")),
+        (_("§10. Monitorowanie i incydenty"),
+         _("Panel administratora rejestruje logowania, zmiany uprawnień, aktywacje i odcięcia urządzeń oraz operacje na sejfach. "
+           "Podejrzenie ujawnienia hasła lub przejęcia urządzenia należy zgłosić niezwłocznie; administrator może natychmiast "
+           "odciąć wszystkie urządzenia (tryb awaryjny). Raport zgodności jest generowany co najmniej raz na kwartał.")),
+        (_("§11. Postanowienia końcowe"),
+         _("Polityka wchodzi w życie z dniem zatwierdzenia i podlega przeglądowi co najmniej raz w roku oraz po każdej istotnej "
+           "zmianie konfiguracji systemu. Naruszenie zasad polityki może skutkować konsekwencjami służbowymi.")),
     ]
     for title, text in sections:
         doc.h(title)
         doc.p(re.sub(r"(?<!\.)\.\.(?!\.)", ".", text), 9.5)  # „Sp. z o.o.” / „godz.” na końcu zdania
 
     doc.pdf.ln(10)
-    doc.p("Zatwierdził(a):  ......................................................      Data:  ....................", 9.5)
+    doc.p(_("Zatwierdził(a):  ......................................................      Data:  ...................."), 9.5)
     doc.pdf.ln(4)
-    doc.p("Dokument wygenerowany z bieżących ustawień serwera KeyStead – wartości liczbowe odpowiadają polityce wymuszanej "
-          "w aplikacji. Przed zatwierdzeniem dostosuj treść do potrzeb organizacji.", 7.5, True)
+    doc.p(_("Dokument wygenerowany z bieżących ustawień serwera KeyStead – wartości liczbowe odpowiadają polityce wymuszanej "
+            "w aplikacji. Przed zatwierdzeniem dostosuj treść do potrzeb organizacji."), 7.5, True)
     return doc.output()

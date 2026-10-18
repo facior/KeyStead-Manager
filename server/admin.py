@@ -17,6 +17,7 @@ import base64
 import csv
 import hashlib
 import hmac
+import html
 import io
 import json
 import os
@@ -35,12 +36,13 @@ from fastapi.templating import Jinja2Templates
 from server import SERVER_VERSION
 from server.accounts import ROLES, new_totp_secret, totp_uri
 from server.context import LOGO_MAX_BYTES, PNG_MAGIC, ServerContext
+from server.i18n import LANGUAGE_COOKIE, LANGUAGES, N_, _, _n, install_jinja, use_language
 from server.ops import _version_tuple, data_size, disk_status
 from server.report_pdf import build_pdf, org_rows, org_summary
 from server.security import RateLimiter, client_ip, ip_allowed, is_public_edge_request, parse_networks
-from server.settings import EVENT_LABELS, org_key_id
+from server.settings import EVENT_LABELS, PLUGIN_LABELS, org_key_id
 from server.storage import InvalidVaultError, VersionConflictError
-from server.updater import STEPS, UpdateError
+from server.updater import STEPS, UpdateError, translate_message
 from server import compliance, offboarding, vault_reset
 
 SESSION_COOKIE = "ks_admin"
@@ -95,9 +97,10 @@ def _qr(uri: str) -> str:
 def _bar_chart(points: List[tuple]) -> str:
     """Prosty wykres słupkowy w SVG (bez JavaScriptu)."""
     width, height, pad = 640, 160, 24
-    top = max([v for _, v in points] + [1])
+    top = max([v for _day, v in points] + [1])
     bw = (width - pad * 2) / max(len(points), 1)
-    parts = [f'<svg viewBox="0 0 {width} {height + 24}" width="100%" role="img" aria-label="Synchronizacje dziennie">']
+    label = html.escape(_("Synchronizacje dziennie"), quote=True)
+    parts = [f'<svg viewBox="0 0 {width} {height + 24}" width="100%" role="img" aria-label="{label}">']
     for i, (day, value) in enumerate(points):
         h = (height - pad) * value / top
         x = pad + i * bw + 3
@@ -123,6 +126,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
     router = APIRouter(prefix="/admin")
     templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
     templates.env.filters["dt"] = _fmt_time
+    install_jinja(templates.env)
     templates.env.filters["size"] = _fmt_size
     admin_networks = parse_networks(config.admin_allowed_networks)
     login_limiter = RateLimiter(max_failures=5, window_seconds=900, block_seconds=900)
@@ -184,6 +188,10 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
     def actor(sess: Dict[str, Any]) -> str:
         return f"admin:{sess['username']}"
 
+    def company_language() -> Optional[str]:
+        """Język firmy – dla e-maili, powiadomień i tekstów zapisywanych w sejfach (niezależnie od języka panelu)."""
+        return settings.section("general").get("language")
+
     def guard(request: Request, role: str = "admin", csrf: Optional[str] = None):
         """Zwraca (sesja, odpowiedź_błędu). role='any' dopuszcza też pomoc techniczną."""
         if not allowed(request):
@@ -192,7 +200,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if not sess:
             return None, redirect("/admin/setup" if not admins.has_admin() else "/admin/login")
         if role == "admin" and sess["role"] != "admin":
-            flash(sess, "error", "Ta operacja wymaga uprawnień administratora.")
+            flash(sess, "error", _("Ta operacja wymaga uprawnień administratora."))
             return None, redirect("/admin")
         if csrf is not None and not csrf_ok(sess, csrf):
             return None, Response("CSRF", status_code=403)
@@ -243,16 +251,17 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         ip = client_ip(request)
         blocked, wait = login_limiter.is_blocked(ip)
         if blocked:
-            return render(request, "setup.html", step=1, mode="setup", error=f"Zbyt wiele prób. Spróbuj za {wait // 60 + 1} min.", status=429)
+            return render(request, "setup.html", step=1, mode="setup", error=_("Zbyt wiele prób. Spróbuj za {minutes} min.", minutes=wait // 60 + 1), status=429)
         if not admins.check_setup_token(setup_token):
             login_limiter.fail(ip)
             audit.add("admin_setup_failed", ip=ip)
             return render(request, "setup.html", step=1, mode="setup", username=username,
-                          error="Nieprawidłowy token konfiguracyjny. Wygeneruj go na serwerze: sudo keystead-admin setup-token", status=403)
+                          error=_("Nieprawidłowy token konfiguracyjny. Wygeneruj go na serwerze: sudo keystead-admin setup-token"),
+                          status=403)
         if password != password2:
-            return render(request, "setup.html", step=1, mode="setup", username=username, error="Hasła różnią się.")
+            return render(request, "setup.html", step=1, mode="setup", username=username, error=_("Hasła różnią się."))
         if len(password) < 12:
-            return render(request, "setup.html", step=1, mode="setup", username=username, error="Hasło musi mieć co najmniej 12 znaków.")
+            return render(request, "setup.html", step=1, mode="setup", username=username, error=_("Hasło musi mieć co najmniej 12 znaków."))
         return _start_totp_step(request, username, password, setup_token, "setup", "admin")
 
     @router.get("/invite/{token}", response_class=HTMLResponse)
@@ -261,8 +270,8 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return not_found()
         role = admins.check_invite(token)
         if not role:
-            return render(request, "login.html", error="Zaproszenie jest nieprawidłowe albo wygasło.", status=404)
-        return render(request, "setup.html", step=1, mode="invite", invite_token=token, invite_role=ROLES[role])
+            return render(request, "login.html", error=_("Zaproszenie jest nieprawidłowe albo wygasło."), status=404)
+        return render(request, "setup.html", step=1, mode="invite", invite_token=token, invite_role=_(ROLES[role]))
 
     @router.post("/invite/{token}", response_class=HTMLResponse)
     async def invite_submit(request: Request, token: str, username: str = Form(""),
@@ -271,13 +280,13 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return not_found()
         role = admins.check_invite(token)
         if not role:
-            return render(request, "login.html", error="Zaproszenie jest nieprawidłowe albo wygasło.", status=404)
+            return render(request, "login.html", error=_("Zaproszenie jest nieprawidłowe albo wygasło."), status=404)
         if password != password2 or len(password) < 12:
-            return render(request, "setup.html", step=1, mode="invite", invite_token=token, invite_role=ROLES[role],
-                          username=username, error="Hasła muszą być identyczne i mieć co najmniej 12 znaków.")
+            return render(request, "setup.html", step=1, mode="invite", invite_token=token, invite_role=_(ROLES[role]),
+                          username=username, error=_("Hasła muszą być identyczne i mieć co najmniej 12 znaków."))
         if admins.role_of(username.strip().lower()):
-            return render(request, "setup.html", step=1, mode="invite", invite_token=token, invite_role=ROLES[role],
-                          username=username, error="Taki login administratora już istnieje.")
+            return render(request, "setup.html", step=1, mode="invite", invite_token=token, invite_role=_(ROLES[role]),
+                          username=username, error=_("Taki login administratora już istnieje."))
         return _start_totp_step(request, username, password, token, "invite", role)
 
     @router.post("/setup/confirm", response_class=HTMLResponse)
@@ -292,12 +301,12 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if not pyotp.TOTP(pending["secret"]).verify(code.strip().replace(" ", ""), valid_window=1):
             uri = totp_uri(pending["secret"], pending["username"], ctx.server_name())
             return render(request, "setup.html", step=2, pid=pid, secret=pending["secret"], uri=uri, qr=_qr(uri), mode=mode,
-                          error="Kod z aplikacji uwierzytelniającej jest nieprawidłowy. Sprawdź godzinę w telefonie.")
+                          error=_("Kod z aplikacji uwierzytelniającej jest nieprawidłowy. Sprawdź godzinę w telefonie."))
         if mode == "setup":
             if admins.has_admin() or not admins.check_setup_token(pending["token"]):
                 return redirect("/admin/setup")
         elif admins.check_invite(pending["token"]) != pending["role"]:
-            return render(request, "login.html", error="Zaproszenie wygasło – poproś o nowe.")
+            return render(request, "login.html", error=_("Zaproszenie wygasło – poproś o nowe."))
         try:
             admins.create(pending["username"], pending["password"], pending["secret"], role=pending["role"],
                           created_by="zaproszenie" if mode == "invite" else "konfiguracja")
@@ -307,9 +316,19 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             admins.consume_invite(pending["token"])
         pending_setup.pop(pid, None)
         audit.add("admin_created", actor=pending["username"], ip=client_ip(request), role=pending["role"])
-        return render(request, "login.html", info="Konto utworzone. Zaloguj się.")
+        return render(request, "login.html", info=_("Konto utworzone. Zaloguj się."))
 
     # ------------------------------------------------------------ logowanie
+    @router.get("/language/{lang}")
+    async def choose_language(request: Request, lang: str, next: str = "/admin"):
+        """Język panelu wybrany przez administratora – zapamiętany w tej przeglądarce."""
+        target = next if next.startswith("/admin") and not next.startswith("//") and "\\" not in next else "/admin"
+        resp = redirect(target)
+        if lang in LANGUAGES:
+            resp.set_cookie(LANGUAGE_COOKIE, lang, httponly=True, samesite="lax", secure=request.url.scheme == "https",
+                            path="/admin", max_age=365 * 24 * 3600)
+        return resp
+
     @router.get("/login", response_class=HTMLResponse)
     async def login_form(request: Request):
         if not allowed(request):
@@ -329,12 +348,13 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             if blocked:
                 audit.add("admin_login_blocked", actor=username, ip=ip)
                 return render(request, "login.html", username=username,
-                              error=f"Zbyt wiele nieudanych prób. Spróbuj ponownie za {wait // 60 + 1} min.", status=429)
+                              error=_("Zbyt wiele nieudanych prób. Spróbuj ponownie za {minutes} min.", minutes=wait // 60 + 1),
+                              status=429)
         if not admins.verify(username, password, code):
             login_limiter.fail(ip)
             login_limiter.fail(f"user:{uname}")
             audit.add("admin_login_failed", actor=username, ip=ip)
-            return render(request, "login.html", username=username, error="Nieprawidłowy login, hasło lub kod 2FA.", status=401)
+            return render(request, "login.html", username=username, error=_("Nieprawidłowy login, hasło lub kod 2FA."), status=401)
         login_limiter.success(ip)
         login_limiter.success(f"user:{uname}")
         sid = secrets.token_urlsafe(32)
@@ -394,7 +414,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         code, rec = enrollments.create(user["user_id"], ttl, sess["username"])
         audit.add("user_created", actor=actor(sess), ip=client_ip(request), user=user["user_id"])
         audit.add("enrollment_code_created", actor=actor(sess), ip=client_ip(request), user=user["user_id"], hint=rec["hint"])
-        flash(sess, "code", f"Utworzono konto „{user['display_name']}”.", code=code, expires=rec["expires_at"])
+        flash(sess, "code", _("Utworzono konto „{name}”.", name=user["display_name"]), code=code, expires=rec["expires_at"])
         return redirect(f"/admin/users/{user['user_id']}")
 
     @router.get("/users/{user_id}", response_class=HTMLResponse)
@@ -442,7 +462,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if sess.get("role") == "admin":
             return False
         if devices.active_count(user_id) or store.get_meta(user_id):
-            flash(sess, "error", "To konto ma już urządzenia lub sejf – kod aktywacyjny może wygenerować tylko administrator.")
+            flash(sess, "error", _("To konto ma już urządzenia lub sejf – kod aktywacyjny może wygenerować tylko administrator."))
             audit.add("enrollment_code_denied", actor=actor(sess), user=user_id, reason="rola pomocy technicznej")
             return True
         return False
@@ -457,7 +477,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         ttl = int(settings.section("general").get("enrollment_ttl_hours", 24))
         code, rec = enrollments.create(user_id, ttl, sess["username"])
         audit.add("enrollment_code_created", actor=actor(sess), ip=client_ip(request), user=user_id, hint=rec["hint"])
-        flash(sess, "code", "Nowy kod aktywacyjny dla urządzenia.", code=code, expires=rec["expires_at"])
+        flash(sess, "code", _("Nowy kod aktywacyjny dla urządzenia."), code=code, expires=rec["expires_at"])
         return redirect(f"/admin/users/{user_id}")
 
     @router.post("/users/{user_id}/code/email")
@@ -468,27 +488,31 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if helpdesk_blocked(sess, user_id):
             return redirect(f"/admin/users/{user_id}")
         if not user.get("email"):
-            flash(sess, "error", "Użytkownik nie ma adresu e-mail – uzupełnij go w danych konta.")
+            flash(sess, "error", _("Użytkownik nie ma adresu e-mail – uzupełnij go w danych konta."))
             return redirect(f"/admin/users/{user_id}")
         ttl = int(settings.section("general").get("enrollment_ttl_hours", 24))
         code, rec = enrollments.create(user_id, ttl, sess["username"])
-        url = ctx.public_url() or "(adres poda administrator)"
-        body = (f"Dzień dobry {user['display_name']},\n\n"
-                f"administrator przygotował dla Ciebie dostęp do menedżera haseł KeyStead.\n\n"
-                f"1. Pobierz, zainstaluj i uruchom aplikację KeyStead Manager: {ctx.download_link()}\n"
-                f"2. Na ekranie logowania wybierz zakładkę „Serwer”.\n"
-                f"3. Adres serwera: {url}\n"
-                f"4. Kod aktywacyjny: {code}  (ważny do {_fmt_time(rec['expires_at'])}, jednorazowy)\n")
-        if tls_fingerprint:
-            body += f"\nJeśli aplikacja zapyta o certyfikat serwera, jego odcisk SHA-256 to:\n{tls_fingerprint}\n"
-        body += "\nWiadomość wygenerowana automatycznie przez " + ctx.server_name() + "."
-        ok, info = ctx.notifier.send_email_to(user["email"], f"Dostęp do menedżera haseł – {ctx.server_name()}", body)
+        with use_language(company_language()):  # e-mail do użytkownika – w języku firmy
+            url = ctx.public_url() or _("(adres poda administrator)")
+            body = _("Dzień dobry {name},\n\n"
+                     "administrator przygotował dla Ciebie dostęp do menedżera haseł KeyStead.\n\n"
+                     "1. Pobierz, zainstaluj i uruchom aplikację KeyStead Manager: {download}\n"
+                     "2. Na ekranie logowania wybierz zakładkę „Serwer”.\n"
+                     "3. Adres serwera: {url}\n"
+                     "4. Kod aktywacyjny: {code}  (ważny do {expires}, jednorazowy)\n",
+                     name=user["display_name"], download=ctx.download_link(), url=url, code=code,
+                     expires=_fmt_time(rec["expires_at"]))
+            if tls_fingerprint:
+                body += "\n" + _("Jeśli aplikacja zapyta o certyfikat serwera, jego odcisk SHA-256 to:") + f"\n{tls_fingerprint}\n"
+            body += "\n" + _("Wiadomość wygenerowana automatycznie przez {server}.", server=ctx.server_name())
+            subject = _("Dostęp do menedżera haseł – {server}", server=ctx.server_name())
+        ok, info = ctx.notifier.send_email_to(user["email"], subject, body)
         if ok:
             audit.add("enrollment_code_emailed", actor=actor(sess), ip=client_ip(request), user=user_id, hint=rec["hint"])
-            flash(sess, "ok", f"Kod aktywacyjny wysłano na adres {user['email']}.")
+            flash(sess, "ok", _("Kod aktywacyjny wysłano na adres {email}.", email=user["email"]))
         else:
             enrollments.revoke_for(user_id)
-            flash(sess, "error", f"Nie udało się wysłać e-maila: {info}")
+            flash(sess, "error", _("Nie udało się wysłać e-maila: {error}", error=info))
         return redirect(f"/admin/users/{user_id}")
 
     @router.post("/users/{user_id}/codes/revoke")
@@ -498,7 +522,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         n = enrollments.revoke_for(user_id)
         audit.add("enrollment_codes_revoked", actor=actor(sess), ip=client_ip(request), user=user_id, count=n)
-        flash(sess, "ok", f"Unieważniono kody aktywacyjne: {n}.")
+        flash(sess, "ok", _("Unieważniono kody aktywacyjne: {n}.", n=n))
         return redirect(f"/admin/users/{user_id}")
 
     @router.post("/users/{user_id}/profile")
@@ -510,7 +534,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         try:
             users.update_profile(user_id, display_name, email)
             audit.add("user_updated", actor=actor(sess), ip=client_ip(request), user=user_id)
-            flash(sess, "ok", "Zapisano dane konta.")
+            flash(sess, "ok", _("Zapisano dane konta."))
         except ValueError as e:
             flash(sess, "error", str(e))
         return redirect(f"/admin/users/{user_id}")
@@ -522,7 +546,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         users.reset_totp(user_id)
         audit.add("user_2fa_reset", actor=actor(sess), ip=client_ip(request), user=user_id)
-        flash(sess, "ok", "Zresetowano 2FA użytkownika – skonfiguruje je ponownie przy dodaniu kolejnego urządzenia.")
+        flash(sess, "ok", _("Zresetowano 2FA użytkownika – skonfiguruje je ponownie przy dodaniu kolejnego urządzenia."))
         return redirect(f"/admin/users/{user_id}")
 
     @router.post("/users/{user_id}/restore/{version}")
@@ -533,12 +557,15 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         blob = store.read_version(user_id, version)
         meta = store.get_meta(user_id)
         if blob is None or not meta:
-            flash(sess, "error", "Ta wersja nie jest już przechowywana.")
+            flash(sess, "error", _("Ta wersja nie jest już przechowywana."))
             return redirect(f"/admin/users/{user_id}")
-        new_meta = store.write(user_id, blob, meta["version"], f"administrator ({sess['username']}) – przywrócono v{version}")
+        with use_language(company_language()):  # opis wersji widoczny też w aplikacji użytkownika
+            source = _("administrator ({admin}) – przywrócono v{version}", admin=sess["username"], version=version)
+        new_meta = store.write(user_id, blob, meta["version"], source)
         audit.add("vault_restored", actor=actor(sess), ip=client_ip(request), user=user_id, version=version, new_version=new_meta["version"])
-        flash(sess, "ok", f"Przywrócono wersję v{version} jako nową wersję v{new_meta['version']}. "
-                          "Urządzenia użytkownika pobiorą ją przy najbliższej synchronizacji.")
+        flash(sess, "ok", _("Przywrócono wersję v{version} jako nową wersję v{new_version}. "
+                            "Urządzenia użytkownika pobiorą ją przy najbliższej synchronizacji.",
+                            version=version, new_version=new_meta["version"]))
         return redirect(f"/admin/users/{user_id}")
 
     @router.post("/users/{user_id}/disable")
@@ -549,7 +576,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         disabled = not user.get("disabled")
         users.set_disabled(user_id, disabled)
         audit.add("user_disabled" if disabled else "user_enabled", actor=actor(sess), ip=client_ip(request), user=user_id)
-        flash(sess, "ok", "Konto zablokowane – wszystkie urządzenia utraciły dostęp." if disabled else "Konto odblokowane.")
+        flash(sess, "ok", _("Konto zablokowane – wszystkie urządzenia utraciły dostęp.") if disabled else _("Konto odblokowane."))
         return redirect(f"/admin/users/{user_id}")
 
     @router.post("/users/{user_id}/delete")
@@ -558,14 +585,14 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if err:
             return err
         if confirm.strip().lower() != user["username"]:
-            flash(sess, "error", "Aby usunąć konto, wpisz dokładnie jego login.")
+            flash(sess, "error", _("Aby usunąć konto, wpisz dokładnie jego login."))
             return redirect(f"/admin/users/{user_id}")
         enrollments.revoke_for(user_id)
         devices.delete_for_user(user_id)
         ctx.reports.delete(user_id)
         users.delete(user_id)
         audit.add("user_deleted", actor=actor(sess), ip=client_ip(request), user=user_id)
-        flash(sess, "ok", f"Usunięto konto „{user['username']}” wraz z sejfem i historią wersji.")
+        flash(sess, "ok", _("Usunięto konto „{name}” wraz z sejfem i historią wersji.", name=user["username"]))
         return redirect("/admin")
 
     @router.post("/devices/{device_id}/revoke")
@@ -576,7 +603,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         dev = devices.get(device_id)
         if dev and devices.revoke(device_id):
             audit.add("device_revoked", actor=actor(sess), ip=client_ip(request), user=dev["user_id"], device=dev["name"])
-            flash(sess, "ok", f"Odcięto urządzenie „{dev['name']}”.")
+            flash(sess, "ok", _("Odcięto urządzenie „{name}”.", name=dev["name"]))
         return redirect(f"/admin/users/{dev['user_id']}" if dev else "/admin")
 
     @router.post("/panic")
@@ -584,14 +611,17 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         sess, err = guard(request, csrf=csrf)
         if err:
             return err
-        if confirm.strip().upper() != "ODETNIJ":
-            flash(sess, "error", "Aby odciąć wszystkie urządzenia, wpisz słowo ODETNIJ.")
+        # Słowo potwierdzenia: polskie albo przetłumaczone (szablon pokazuje _("ODETNIJ"))
+        word = _("ODETNIJ")
+        if confirm.strip().upper() not in ("ODETNIJ", word.upper()):
+            flash(sess, "error", _("Aby odciąć wszystkie urządzenia, wpisz słowo {word}.", word=word))
             return redirect("/admin")
         n_dev = devices.revoke_all()
         n_codes = enrollments.revoke_all()
         audit.add("devices_revoked_all", actor=actor(sess), ip=client_ip(request), devices=n_dev, codes=n_codes)
-        flash(sess, "ok", f"Tryb awaryjny: odcięto {n_dev} urządzeń i unieważniono {n_codes} kodów. "
-                          "Aplikacje zostaną zablokowane w ciągu ~30 s. Użytkownicy potrzebują nowych kodów aktywacyjnych.")
+        flash(sess, "ok", _("Tryb awaryjny: odcięto {devices} urządzeń i unieważniono {codes} kodów. "
+                            "Aplikacje zostaną zablokowane w ciągu ~30 s. Użytkownicy potrzebują nowych kodów aktywacyjnych.",
+                            devices=n_dev, codes=n_codes))
         return redirect("/admin")
 
     # ------------------------------------------------------------ raport bezpieczeństwa
@@ -624,7 +654,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         data = await asyncio.to_thread(build_pdf, company, rows, ctx.report_history.load(), SERVER_VERSION)
         audit.add("report_pdf_downloaded", actor=actor(sess), ip=client_ip(request), users=len(rows))
         return Response(data, media_type="application/pdf", headers={
-            "Content-Disposition": f'attachment; filename="raport-bezpieczenstwa-{datetime.now():%Y%m%d}.pdf"'})
+            "Content-Disposition": f'attachment; filename="{_("raport-bezpieczenstwa")}-{datetime.now():%Y%m%d}.pdf"'})
 
     def _compliance_data(days: int):
         public = ctx.public_url() or ""
@@ -641,7 +671,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         data = await asyncio.to_thread(lambda: compliance.build_compliance_pdf(_compliance_data(days)))
         audit.add("compliance_report_downloaded", actor=actor(sess), ip=client_ip(request), days=days)
         return Response(data, media_type="application/pdf", headers={
-            "Content-Disposition": f'attachment; filename="raport-zgodnosci-{datetime.now():%Y%m%d}.pdf"'})
+            "Content-Disposition": f'attachment; filename="{_("raport-zgodnosci")}-{datetime.now():%Y%m%d}.pdf"'})
 
     @router.get("/reports/policy.pdf")
     async def policy_pdf(request: Request):
@@ -652,7 +682,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         data = await asyncio.to_thread(lambda: compliance.build_policy_pdf(_compliance_data(30)))
         audit.add("policy_document_downloaded", actor=actor(sess), ip=client_ip(request))
         return Response(data, media_type="application/pdf", headers={
-            "Content-Disposition": f'attachment; filename="polityka-zarzadzania-haslami-{datetime.now():%Y%m%d}.pdf"'})
+            "Content-Disposition": f'attachment; filename="{_("polityka-zarzadzania-haslami")}-{datetime.now():%Y%m%d}.pdf"'})
 
     # ------------------------------------------------------------ o programie
     @router.get("/about", response_class=HTMLResponse)
@@ -700,11 +730,12 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         latest = ctx.tasks.check_updates(settings.section("updates").get("repository", ""))
         if not latest:
-            flash(sess, "error", "Nie udało się pobrać informacji o wydaniach (brak wydań na GitHubie lub brak połączenia).")
+            flash(sess, "error", _("Nie udało się pobrać informacji o wydaniach (brak wydań na GitHubie lub brak połączenia)."))
         elif _version_tuple(latest["version"]) > _version_tuple(SERVER_VERSION):
-            flash(sess, "ok", f"Dostępna nowa wersja {latest['version']} (zainstalowana: {SERVER_VERSION}).")
+            flash(sess, "ok", _("Dostępna nowa wersja {version} (zainstalowana: {installed}).", version=latest["version"],
+                                installed=SERVER_VERSION))
         else:
-            flash(sess, "ok", f"Serwer jest aktualny ({SERVER_VERSION}).")
+            flash(sess, "ok", _("Serwer jest aktualny ({version}).", version=SERVER_VERSION))
         return redirect("/admin/status")
 
     # ------------------------------------------------------------ aktualizacja serwera
@@ -715,12 +746,15 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         bridge = ctx.updates
         st = bridge.status()
+        # Komunikaty aktualizatora są zapisywane po polsku (usługa roota) – tłumaczenie przy wyświetleniu
+        st = {**st, "message": translate_message(st)}
+        history = [{**h, "message": translate_message(h)} for h in bridge.history()]
         latest = ctx.ops_state.get().get("latest_release") or {}
         newer = latest if latest and _version_tuple(latest.get("version", "")) > _version_tuple(SERVER_VERSION) else None
         installed = bridge.installed_versions()
         current = bridge.current_version() or SERVER_VERSION
         return render(request, "update.html", sess, st=st, available=bridge.available(), newer=newer,
-                      history=bridge.history(), installed=installed, current=current,
+                      history=history, installed=installed, current=current,
                       can_rollback=any(v != current for v in installed), steps=STEPS,
                       refresh=st.get("state") in ("requested", "running"))
 
@@ -731,12 +765,12 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         latest = ctx.ops_state.get().get("latest_release") or {}
         if not latest or version != latest.get("version") or _version_tuple(version) <= _version_tuple(SERVER_VERSION):
-            flash(sess, "error", "Ta wersja nie jest dostępna do instalacji – sprawdź aktualizacje ponownie.")
+            flash(sess, "error", _("Ta wersja nie jest dostępna do instalacji – sprawdź aktualizacje ponownie."))
             return redirect("/admin/update")
         try:
             ctx.updates.request("update", version, sess["username"])
         except UpdateError as e:
-            flash(sess, "error", str(e))
+            flash(sess, "error", e.translated())
             return redirect("/admin/update")
         audit.add("update_requested", actor=actor(sess), ip=client_ip(request), version=version, from_version=SERVER_VERSION)
         return redirect("/admin/update")
@@ -749,7 +783,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         try:
             ctx.updates.request("rollback", "", sess["username"])
         except UpdateError as e:
-            flash(sess, "error", str(e))
+            flash(sess, "error", e.translated())
             return redirect("/admin/update")
         audit.add("rollback_requested", actor=actor(sess), ip=client_ip(request), from_version=SERVER_VERSION)
         return redirect("/admin/update")
@@ -770,9 +804,10 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         info = ctx.tasks.run_backup()
         if info:
-            flash(sess, "ok", f"Utworzono kopię {info['name']} ({_fmt_size(info['size'])}).")
+            flash(sess, "ok", _("Utworzono kopię {name} ({size}).", name=info["name"], size=_fmt_size(info["size"])))
         else:
-            flash(sess, "error", f"Kopia nie powiodła się: {(ctx.ops_state.get().get('last_backup') or {}).get('error', '')}")
+            flash(sess, "error", _("Kopia nie powiodła się: {error}",
+                                    error=(ctx.ops_state.get().get("last_backup") or {}).get("error", "")))
         return redirect("/admin/backups")
 
     @router.post("/backups/settings")
@@ -783,7 +818,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         settings.update("backups", {"enabled": bool(enabled), "hour": max(0, min(hour, 23)), "keep": max(1, min(keep, 365))})
         audit.add("settings_changed", actor=actor(sess), ip=client_ip(request), section="backups")
-        flash(sess, "ok", "Zapisano harmonogram kopii zapasowych.")
+        flash(sess, "ok", _("Zapisano harmonogram kopii zapasowych."))
         return redirect("/admin/backups")
 
     @router.get("/backups/{name}/download")
@@ -804,7 +839,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         if ctx.backups.delete(name):
             audit.add("backup_deleted", actor=actor(sess), ip=client_ip(request), name=name)
-            flash(sess, "ok", f"Usunięto kopię {name}.")
+            flash(sess, "ok", _("Usunięto kopię {name}.", name=name))
         return redirect("/admin/backups")
 
     # ------------------------------------------------------------ dziennik
@@ -830,14 +865,14 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         events = audit.search(limit=0, event=f["event"], text=f["text"], since=f["since"] or None, until=f["until"] or None)
         out = io.StringIO()
         writer = csv.writer(out, delimiter=";")
-        writer.writerow(["czas", "zdarzenie", "kto", "adres_ip", "szczegóły"])
+        writer.writerow([_("czas"), _("zdarzenie"), _("kto"), _("adres_ip"), _("szczegóły")])
         for e in events:
             details = ", ".join(f"{k}={v}" for k, v in e.items() if k not in ("time", "event", "actor", "ip"))
             writer.writerow([_csv_safe(v) for v in (e.get("time", ""), e.get("event", ""), e.get("actor", ""),
                                                     e.get("ip", ""), details)])
         audit.add("audit_exported", actor=actor(sess), ip=client_ip(request), rows=len(events))
         return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="keystead-dziennik-{datetime.now():%Y%m%d}.csv"'})
+                        headers={"Content-Disposition": f'attachment; filename="{_("keystead-dziennik")}-{datetime.now():%Y%m%d}.csv"'})
 
     # ------------------------------------------------------------ ustawienia
     @router.get("/settings", response_class=HTMLResponse)
@@ -846,7 +881,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if err:
             return err
         cfg = settings.all()
-        return render(request, "settings.html", sess, cfg=cfg, event_labels=EVENT_LABELS,
+        return render(request, "settings.html", sess, cfg=cfg, event_labels=EVENT_LABELS, plugin_labels=PLUGIN_LABELS,
                       recovery_key_id=org_key_id(cfg["recovery"].get("public_key", "")),
                       escrow_key_id=(_escrow() or {}).get("key_id"),
                       network={"host": config.host, "port": config.port, "api": ", ".join(config.api_allowed_networks),
@@ -860,17 +895,17 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         public_key = public_key.strip()
         if public_key and not org_key_id(public_key):
-            flash(sess, "error", "To nie jest prawidłowy klucz publiczny odzyskiwania (powinien zaczynać się od „ksrec1:”).")
+            flash(sess, "error", _("To nie jest prawidłowy klucz publiczny odzyskiwania (powinien zaczynać się od „ksrec1:”)."))
             return redirect("/admin/settings#odzyskiwanie")
         if enabled and not public_key:
-            flash(sess, "error", "Najpierw wklej klucz publiczny odzyskiwania firmy.")
+            flash(sess, "error", _("Najpierw wklej klucz publiczny odzyskiwania firmy."))
             return redirect("/admin/settings#odzyskiwanie")
         before = settings.section("recovery")
         settings.update("recovery", {"enabled": bool(enabled), "public_key": public_key})
         audit.add("recovery_settings_changed", actor=actor(sess), ip=client_ip(request), enabled=bool(enabled),
                   key_id=org_key_id(public_key), previous_key_id=org_key_id(before.get("public_key", "")))
-        flash(sess, "ok", "Zapisano ustawienia odzyskiwania dostępu." + (
-            f" Odcisk klucza: {org_key_id(public_key)}." if public_key else ""))
+        flash(sess, "ok", _("Zapisano ustawienia odzyskiwania dostępu.") + (
+            " " + _("Odcisk klucza: {key_id}.", key_id=org_key_id(public_key)) if public_key else ""))
         return redirect("/admin/settings#odzyskiwanie")
 
     # ------------------------------------------------------------ odzyskiwanie dostępu użytkownika
@@ -883,7 +918,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         meta = store.get_meta(user_id)
         blob = store.read_version(user_id) if meta else None
         if blob is None:
-            flash(sess, "error", "Użytkownik nie ma jeszcze sejfu na serwerze.")
+            flash(sess, "error", _("Użytkownik nie ma jeszcze sejfu na serwerze."))
             return redirect(f"/admin/users/{user_id}")
         package = {"type": "keystead-recovery-package", "version": 1, "user": user_id,
                    "display_name": user.get("display_name", user_id), "vault_version": meta["version"],
@@ -893,7 +928,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         audit.add("recovery_package_downloaded", actor=actor(sess), ip=client_ip(request), user=user_id,
                   version=meta["version"])
         return Response(json.dumps(package), media_type="application/json", headers={
-            "Content-Disposition": f'attachment; filename="odzyskiwanie-{user_id}.ksrecovery"'})
+            "Content-Disposition": f'attachment; filename="{_("odzyskiwanie")}-{user_id}.ksrecovery"'})
 
     @router.post("/users/{user_id}/recovery-result")
     async def recovery_result(request: Request, user_id: str, csrf: str = Form(""),
@@ -904,24 +939,26 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         try:
             data = json.loads((await result.read(config.max_vault_bytes * 2)).decode("utf-8")) if result else {}
             if data.get("type") != "keystead-recovery-result" or data.get("user") != user_id:
-                raise ValueError("To nie jest wynik odzyskiwania dla tego użytkownika.")
+                raise ValueError(_("To nie jest wynik odzyskiwania dla tego użytkownika."))
             blob = base64.b64decode(data["blob"], validate=True)
             base_version = int(data["base_version"])
         except (ValueError, KeyError, TypeError, UnicodeDecodeError) as e:
-            flash(sess, "error", f"Nieprawidłowy plik wyniku odzyskiwania: {e}")
+            flash(sess, "error", _("Nieprawidłowy plik wyniku odzyskiwania: {error}", error=e))
             return redirect(f"/admin/users/{user_id}")
         try:
-            meta = store.write(user_id, blob, base_version, f"Odzyskiwanie dostępu ({sess['username']})")
+            with use_language(company_language()):
+                source = _("Odzyskiwanie dostępu ({admin})", admin=sess["username"])
+            meta = store.write(user_id, blob, base_version, source)
         except VersionConflictError:
-            flash(sess, "error", "Sejf użytkownika zmienił się po pobraniu pakietu. Pobierz pakiet ponownie i powtórz odzyskiwanie.")
+            flash(sess, "error", _("Sejf użytkownika zmienił się po pobraniu pakietu. Pobierz pakiet ponownie i powtórz odzyskiwanie."))
             return redirect(f"/admin/users/{user_id}")
         except InvalidVaultError as e:
             flash(sess, "error", str(e))
             return redirect(f"/admin/users/{user_id}")
         audit.add("vault_recovered_by_admin", actor=actor(sess), ip=client_ip(request), user=user_id,
                   version=meta["version"])
-        flash(sess, "ok", f"Dostęp przywrócony (wersja v{meta['version']}). Przekaż użytkownikowi hasło tymczasowe – "
-                          "aplikacja wymusi jego zmianę przy pierwszym odblokowaniu.")
+        flash(sess, "ok", _("Dostęp przywrócony (wersja v{version}). Przekaż użytkownikowi hasło tymczasowe – "
+                            "aplikacja wymusi jego zmianę przy pierwszym odblokowaniu.", version=meta["version"]))
         return redirect(f"/admin/users/{user_id}")
 
     # ------------------------------------------------------------ reset hasła z panelu (klucz firmy na serwerze)
@@ -944,25 +981,27 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
                 await asyncio.to_thread(vault_reset.load_private_key, data, it_password)  # sprawdza hasło IT
                 public = data["public"]
                 if current and org_key_id(current) != org_key_id(public):
-                    raise vault_reset.ResetError(
-                        f"Ten plik klucza ({org_key_id(public)}) nie pasuje do klucza ustawionego na serwerze "
-                        f"({org_key_id(current)}). Wybierz właściwy plik albo wygeneruj nowy klucz.")
+                    raise vault_reset.ResetError(_(
+                        "Ten plik klucza ({file_key}) nie pasuje do klucza ustawionego na serwerze "
+                        "({server_key}). Wybierz właściwy plik albo wygeneruj nowy klucz.",
+                        file_key=org_key_id(public), server_key=org_key_id(current)))
                 escrow = data
             else:
                 if it_password != it_password2:
-                    raise vault_reset.ResetError("Hasła działu IT nie są identyczne.")
+                    raise vault_reset.ResetError(_("Hasła działu IT nie są identyczne."))
                 public, escrow = await asyncio.to_thread(vault_reset.generate_key_file, it_password)
         except (vault_reset.ResetError, ValueError, KeyError, TypeError, UnicodeDecodeError) as e:
-            msg = str(e) if isinstance(e, vault_reset.ResetError) else "Nieprawidłowy plik klucza (.ksorgkey)."
+            msg = str(e) if isinstance(e, vault_reset.ResetError) else _("Nieprawidłowy plik klucza (.ksorgkey).")
             flash(sess, "error", msg)
             return redirect("/admin/settings#odzyskiwanie")
         settings.update("recovery", {"enabled": True, "public_key": public, "escrow": escrow})
         audit.add("recovery_escrow_set", actor=actor(sess), ip=client_ip(request), mode=mode,
                   key_id=org_key_id(public), previous_key_id=org_key_id(current))
         changed = bool(current) and org_key_id(current) != org_key_id(public)
-        flash(sess, "ok", f"Klucz firmy zapisany na serwerze (odcisk {org_key_id(public)}). Reset hasła jest dostępny "
-                          "na karcie użytkownika. Pobierz kopię pliku klucza i schowaj ją poza serwerem." + (
-                              " Klucz się zmienił – aplikacje użytkowników poproszą o potwierdzenie nowego odcisku."
+        flash(sess, "ok", _("Klucz firmy zapisany na serwerze (odcisk {key_id}). Reset hasła jest dostępny "
+                            "na karcie użytkownika. Pobierz kopię pliku klucza i schowaj ją poza serwerem.",
+                            key_id=org_key_id(public)) + (
+                              " " + _("Klucz się zmienił – aplikacje użytkowników poproszą o potwierdzenie nowego odcisku.")
                               if changed else ""))
         return redirect("/admin/settings#odzyskiwanie")
 
@@ -976,7 +1015,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return redirect("/admin/settings#odzyskiwanie")
         audit.add("recovery_escrow_downloaded", actor=actor(sess), ip=client_ip(request), key_id=key_file.get("key_id"))
         return Response(json.dumps(key_file, indent=2), media_type="application/json", headers={
-            "Content-Disposition": 'attachment; filename="KeyStead - klucz odzyskiwania firmy.ksorgkey"'})
+            "Content-Disposition": f'attachment; filename="{_("KeyStead - klucz odzyskiwania firmy")}.ksorgkey"'})
 
     @router.post("/settings/recovery/escrow/remove")
     async def settings_recovery_escrow_remove(request: Request, csrf: str = Form("")):
@@ -985,7 +1024,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         settings.update("recovery", {"escrow": None})
         audit.add("recovery_escrow_removed", actor=actor(sess), ip=client_ip(request))
-        flash(sess, "ok", "Usunięto klucz firmy z serwera. Odzyskiwanie nadal działa plikiem klucza w aplikacji.")
+        flash(sess, "ok", _("Usunięto klucz firmy z serwera. Odzyskiwanie nadal działa plikiem klucza w aplikacji."))
         return redirect("/admin/settings#odzyskiwanie")
 
     reset_limiter = RateLimiter(max_failures=5, window_seconds=900, block_seconds=900)
@@ -1000,12 +1039,12 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         limiter_id = f"admin:{sess['username']}"
         blocked, wait = reset_limiter.is_blocked(limiter_id)
         if blocked:
-            flash(sess, "error", f"Zbyt wiele błędnych haseł działu IT. Spróbuj za {max(1, wait // 60)} min.")
+            flash(sess, "error", _("Zbyt wiele błędnych haseł działu IT. Spróbuj za {minutes} min.", minutes=max(1, wait // 60)))
             return back
         key_file = _escrow()
         meta = store.get_meta(user_id)
         if key_file is None or not meta:
-            flash(sess, "error", "Reset hasła wymaga klucza firmy zapisanego na serwerze i sejfu użytkownika.")
+            flash(sess, "error", _("Reset hasła wymaga klucza firmy zapisanego na serwerze i sejfu użytkownika."))
             return back
         temp_password = temp_password.strip() or vault_reset.generate_temp_password()
         blob = store.read_version(user_id)
@@ -1018,7 +1057,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             new_blob = await asyncio.to_thread(_work)
         except vault_reset.WrongItPassword as e:
             if reset_limiter.fail(limiter_id):
-                audit.add("admin_login_blocked", actor=actor(sess), ip=client_ip(request), reason="hasło działu IT")
+                audit.add("admin_login_blocked", actor=actor(sess), ip=client_ip(request), reason="hasło działu IT")  # i18n: data
             audit.add("vault_reset_failed", actor=actor(sess), ip=client_ip(request), user=user_id, reason=str(e))
             flash(sess, "error", str(e))
             return back
@@ -1027,17 +1066,19 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return back
         reset_limiter.success(limiter_id)
         try:
-            new_meta = store.write(user_id, new_blob, meta["version"], f"Reset hasła ({sess['username']})")
+            with use_language(company_language()):
+                source = _("Reset hasła ({admin})", admin=sess["username"])
+            new_meta = store.write(user_id, new_blob, meta["version"], source)
         except VersionConflictError:
-            flash(sess, "error", "Sejf użytkownika zmienił się w trakcie resetu – spróbuj ponownie.")
+            flash(sess, "error", _("Sejf użytkownika zmienił się w trakcie resetu – spróbuj ponownie."))
             return back
         except InvalidVaultError as e:
             flash(sess, "error", str(e))
             return back
         audit.add("vault_password_reset_by_admin", actor=actor(sess), ip=client_ip(request), user=user_id,
                   version=new_meta["version"])
-        flash(sess, "temp_password", f"Hasło główne użytkownika {user.get('display_name') or user_id} zostało zresetowane.",
-              code=temp_password)
+        flash(sess, "temp_password", _("Hasło główne użytkownika {name} zostało zresetowane.",
+                                       name=user.get("display_name") or user_id), code=temp_password)
         return back
 
     # ------------------------------------------------------------ odejście pracownika (offboarding)
@@ -1052,18 +1093,18 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         back = redirect(f"/admin/users/{user_id}#odejscie")
         if confirm.strip().lower() != user["username"]:
-            flash(sess, "error", "Aby rozpocząć odejście pracownika, wpisz dokładnie jego login.")
+            flash(sess, "error", _("Aby rozpocząć odejście pracownika, wpisz dokładnie jego login."))
             return back
         if ctx.offboarding.get(user_id):
-            flash(sess, "error", "Odejście tego pracownika jest już w toku.")
+            flash(sess, "error", _("Odejście tego pracownika jest już w toku."))
             return back
         successor = successor.strip()
         successor_user = users.get(successor) if successor else None
         if successor and (not successor_user or successor == user_id or successor_user.get("disabled")):
-            flash(sess, "error", "Wybierz aktywnego następcę (innego niż odchodzący pracownik).")
+            flash(sess, "error", _("Wybierz aktywnego następcę (innego niż odchodzący pracownik)."))
             return back
         if successor and not it_password:
-            flash(sess, "error", "Przekazanie wpisów następcy wymaga hasła działu IT.")
+            flash(sess, "error", _("Przekazanie wpisów następcy wymaga hasła działu IT."))
             return back
 
         limiter_id = f"admin:{sess['username']}"
@@ -1073,14 +1114,16 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if it_password and meta and key_file is not None:
             blocked, wait = reset_limiter.is_blocked(limiter_id)
             if blocked:
-                flash(sess, "error", f"Zbyt wiele błędnych haseł działu IT. Spróbuj za {max(1, wait // 60)} min.")
+                flash(sess, "error", _("Zbyt wiele błędnych haseł działu IT. Spróbuj za {minutes} min.", minutes=max(1, wait // 60)))
                 return back
             blob = store.read_version(user_id)
             succ_meta = store.get_meta(successor) if successor else None
             succ_blob = store.read_version(successor) if succ_meta else None
             if successor and succ_blob is None:
-                flash(sess, "error", "Następca nie ma jeszcze sejfu na serwerze – niech raz odblokuje aplikację.")
+                flash(sess, "error", _("Następca nie ma jeszcze sejfu na serwerze – niech raz odblokuje aplikację."))
                 return back
+
+            language = company_language()  # nazwa kategorii „Przekazane: …” trafia do sejfu następcy
 
             def _work():
                 private = vault_reset.load_private_key(key_file, it_password)
@@ -1089,7 +1132,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
                 if successor:
                     target = vault_reset.open_vault(succ_blob, private)
                     count, att_ids = offboarding.transfer_entries(opened.data, target.data,
-                                                                  user.get("display_name") or user_id)
+                                                                  user.get("display_name") or user_id, language)
                     result.update(transferred=count, attachments=att_ids, successor_blob=target.seal())
                 return result
 
@@ -1097,30 +1140,32 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
                 result = await asyncio.to_thread(_work)
             except vault_reset.WrongItPassword as e:
                 if reset_limiter.fail(limiter_id):
-                    audit.add("admin_login_blocked", actor=actor(sess), ip=client_ip(request), reason="hasło działu IT")
+                    audit.add("admin_login_blocked", actor=actor(sess), ip=client_ip(request), reason="hasło działu IT")  # i18n: data
                 audit.add("vault_reset_failed", actor=actor(sess), ip=client_ip(request), user=user_id, reason=str(e))
                 flash(sess, "error", str(e))
                 return back
             except vault_reset.ResetError as e:
                 if successor:
-                    flash(sess, "error", f"Nie można przekazać wpisów: {e}")
+                    flash(sess, "error", _("Nie można przekazać wpisów: {error}", error=e))
                     return back
                 result, note = {"items": []}, str(e)
             reset_limiter.success(limiter_id)
             items = result["items"]
             if successor:
                 try:
-                    store.write(successor, result["successor_blob"], succ_meta["version"],
-                                f"Przekazanie od {user.get('display_name') or user_id} ({sess['username']})")
+                    with use_language(language):
+                        source = _("Przekazanie od {name} ({admin})", name=user.get("display_name") or user_id,
+                                   admin=sess["username"])
+                    store.write(successor, result["successor_blob"], succ_meta["version"], source)
                 except (VersionConflictError, InvalidVaultError):
-                    flash(sess, "error", "Sejf następcy zmienił się w trakcie – spróbuj ponownie.")
+                    flash(sess, "error", _("Sejf następcy zmienił się w trakcie – spróbuj ponownie."))
                     return back
                 transferred = result["transferred"]
                 attachments_copied = offboarding.copy_attachments(ctx.attachments, user_id, successor, result["attachments"])
         elif meta and key_file is None:
-            note = "Klucz firmy nie jest zapisany na serwerze – listę kont uzupełnij ręcznie."
+            note = _("Klucz firmy nie jest zapisany na serwerze – listę kont uzupełnij ręcznie.")
         elif meta:
-            note = "Bez hasła działu IT – listę kont uzupełnij ręcznie."
+            note = _("Bez hasła działu IT – listę kont uzupełnij ręcznie.")
 
         # Blokada konta, odcięcie urządzeń i kodów aktywacyjnych
         users.set_disabled(user_id, True)
@@ -1132,9 +1177,11 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             "codes_revoked": codes, "vault_listed": bool(items), "note": note, "items": items})
         audit.add("user_offboarded", actor=actor(sess), ip=client_ip(request), user=user_id, devices=revoked,
                   checklist=len(items), successor=successor or "", transferred=transferred)
-        msg = f"Konto zablokowane, odcięto urządzeń: {revoked}. Lista kont do zmiany: {len(items)}."
+        msg = _("Konto zablokowane, odcięto urządzeń: {devices}. Lista kont do zmiany: {items}.",
+                devices=revoked, items=len(items))
         if successor:
-            msg += f" Przekazano {transferred} wpisów do sejfu: {record['successor_name'] or successor}."
+            msg += " " + _("Przekazano {n} wpisów do sejfu: {name}.", n=transferred,
+                           name=record["successor_name"] or successor)
         flash(sess, "ok", msg + (f" {note}" if note else ""))
         return back
 
@@ -1161,7 +1208,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if err:
             return err
         if not title.strip():
-            flash(sess, "error", "Podaj nazwę konta lub systemu.")
+            flash(sess, "error", _("Podaj nazwę konta lub systemu."))
         else:
             try:
                 ctx.offboarding.add_item(user_id, title, _http_url(url) or url.strip()[:300], username)
@@ -1179,8 +1226,9 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             stats = offboarding.progress(record)
             audit.add("offboarding_finished", actor=actor(sess), ip=client_ip(request), user=user_id,
                       changed=stats["done"], skipped=stats["skip"], left=stats["todo"])
-            flash(sess, "ok", f"Zakończono odejście pracownika: zmienione {stats['done']}, pominięte {stats['skip']}, "
-                              f"pozostawione {stats['todo']}. Lista kont została usunięta z serwera.")
+            flash(sess, "ok", _("Zakończono odejście pracownika: zmienione {done}, pominięte {skip}, "
+                                "pozostawione {todo}. Lista kont została usunięta z serwera.",
+                                done=stats["done"], skip=stats["skip"], todo=stats["todo"]))
         return redirect(f"/admin/users/{user_id}")
 
     def _int(value: str, default: int, lo: int, hi: int) -> int:
@@ -1204,10 +1252,11 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             "enrollment_ttl_hours": _int(form.get("enrollment_ttl_hours"), 24, 1, 720),
             "public_url": str(form.get("public_url", "")).strip().rstrip("/"),
             "app_download_url": _http_url(form.get("app_download_url", "")),
+            "language": form.get("language") if form.get("language") in LANGUAGES else "pl",
         })
         ctx.apply_runtime_settings()
         audit.add("settings_changed", actor=actor(sess), ip=client_ip(request), section="general")
-        flash(sess, "ok", "Zapisano ustawienia ogólne.")
+        flash(sess, "ok", _("Zapisano ustawienia ogólne."))
         return redirect("/admin/settings#ogolne")
 
     @router.post("/settings/policy")
@@ -1233,9 +1282,11 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             "allow_attachments": bool(form.get("allow_attachments")),
             "max_attachment_mb": _int(form.get("max_attachment_mb"), 10, 1, 50),
             "attachment_quota_mb": _int(form.get("attachment_quota_mb"), 200, 1, 10000),
+            # Formularz wysyła wtyczki DOZWOLONE (zaznaczone) – zapisujemy listę zablokowanych
+            "blocked_plugins": [pid for pid in PLUGIN_LABELS if pid not in set(form.getlist("plugin_allowed"))],
         })
         audit.add("settings_changed", actor=actor(sess), ip=client_ip(request), section="policy")
-        flash(sess, "ok", "Zapisano polityki bezpieczeństwa – aplikacje zastosują je przy najbliższej synchronizacji.")
+        flash(sess, "ok", _("Zapisano polityki bezpieczeństwa – aplikacje zastosują je przy najbliższej synchronizacji."))
         return redirect("/admin/settings#polityki")
 
     @router.post("/settings/notifications")
@@ -1266,7 +1317,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             "disk_low_percent": _int(form.get("disk_low_percent"), 10, 1, 90),
         })
         audit.add("settings_changed", actor=actor(sess), ip=client_ip(request), section="notifications")
-        flash(sess, "ok", "Zapisano ustawienia powiadomień.")
+        flash(sess, "ok", _("Zapisano ustawienia powiadomień."))
         return redirect("/admin/settings#powiadomienia")
 
     @router.post("/settings/notifications/test")
@@ -1274,13 +1325,16 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         sess, err = guard(request, csrf=csrf)
         if err:
             return err
-        results = ctx.notifier.send(f"{ctx.server_name()}: wiadomość testowa z panelu administratora ({sess['username']}).",
-                                    {"event": "test"})
+        with use_language(company_language()):  # wiadomość trafia do kanałów firmy
+            message = _("{server}: wiadomość testowa z panelu administratora ({admin}).",
+                        server=ctx.server_name(), admin=sess["username"])
+        results = ctx.notifier.send(message, {"event": "test"})
         if not results:
-            flash(sess, "error", "Żaden kanał powiadomień nie jest włączony.")
+            flash(sess, "error", _("Żaden kanał powiadomień nie jest włączony."))
         else:
-            text = "; ".join(f"{ch}: {'OK' if ok else 'BŁĄD – ' + info}" for ch, ok, info in results)
-            flash(sess, "ok" if all(ok for _, ok, _ in results) else "error", f"Test powiadomień – {text}")
+            text = "; ".join(f"{ch}: " + ("OK" if ok else _("BŁĄD – {error}", error=info)) for ch, ok, info in results)
+            flash(sess, "ok" if all(ok for _ch, ok, _info in results) else "error",
+                  _("Test powiadomień – {results}", results=text))
         return redirect("/admin/settings#powiadomienia")
 
     @router.post("/settings/branding")
@@ -1295,7 +1349,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if logo is not None and logo.filename:
             data = await logo.read(LOGO_MAX_BYTES + 1)
             if len(data) > LOGO_MAX_BYTES or not data.startswith(PNG_MAGIC):
-                flash(sess, "error", "Logo musi być plikiem PNG o rozmiarze do 256 KB.")
+                flash(sess, "error", _("Logo musi być plikiem PNG o rozmiarze do 256 KB."))
                 return redirect("/admin/settings#marka")
             os.makedirs(os.path.dirname(ctx.logo_path), mode=0o700, exist_ok=True)
             with open(ctx.logo_path, "wb") as f:
@@ -1303,7 +1357,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             values["has_logo"] = True
         settings.update("branding", values)
         audit.add("settings_changed", actor=actor(sess), ip=client_ip(request), section="branding")
-        flash(sess, "ok", "Zapisano wygląd – aplikacje pokażą go przy najbliższej synchronizacji.")
+        flash(sess, "ok", _("Zapisano wygląd – aplikacje pokażą go przy najbliższej synchronizacji."))
         return redirect("/admin/settings#marka")
 
     @router.post("/settings/branding/logo/delete")
@@ -1316,7 +1370,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         except OSError:
             pass
         settings.update("branding", {"has_logo": False})
-        flash(sess, "ok", "Usunięto logo.")
+        flash(sess, "ok", _("Usunięto logo."))
         return redirect("/admin/settings#marka")
 
     @router.post("/settings/updates")
@@ -1326,10 +1380,10 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         repo = repository.strip().strip("/")
         if repo and (repo.count("/") != 1 or not all(p.replace("-", "").replace("_", "").replace(".", "").isalnum() for p in repo.split("/"))):
-            flash(sess, "error", "Repozytorium podaj w formacie właściciel/nazwa, np. facior/KeyStead-Manager.")
+            flash(sess, "error", _("Repozytorium podaj w formacie właściciel/nazwa, np. facior/KeyStead-Manager."))
             return redirect("/admin/settings#aktualizacje")
         settings.update("updates", {"check": bool(check), "repository": repo})
-        flash(sess, "ok", "Zapisano ustawienia aktualizacji.")
+        flash(sess, "ok", _("Zapisano ustawienia aktualizacji."))
         return redirect("/admin/settings#aktualizacje")
 
     # ------------------------------------------------------------ administratorzy
@@ -1352,7 +1406,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return redirect("/admin/admins")
         base = ctx.public_url() or f"{request.url.scheme}://{request.url.netloc}"
         audit.add("admin_invited", actor=actor(sess), ip=client_ip(request), role=role)
-        flash(sess, "invite", f"Zaproszenie dla roli „{ROLES[role]}” (ważne 48 h, jednorazowe):",
+        flash(sess, "invite", _("Zaproszenie dla roli „{role}” (ważne 48 h, jednorazowe):", role=_(ROLES[role])),
               link=f"{base}/admin/invite/{token}")
         return redirect("/admin/admins")
 
@@ -1362,7 +1416,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
         if err:
             return err
         if username == sess["username"]:
-            flash(sess, "error", "Nie możesz usunąć własnego konta.")
+            flash(sess, "error", _("Nie możesz usunąć własnego konta."))
             return redirect("/admin/admins")
         try:
             admins.delete(username)
@@ -1370,7 +1424,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
                 if s["username"] == username:
                     sessions.pop(sid, None)
             audit.add("admin_deleted", actor=actor(sess), ip=client_ip(request), admin=username)
-            flash(sess, "ok", f"Usunięto konto „{username}”.")
+            flash(sess, "ok", _("Usunięto konto „{name}”.", name=username))
         except ValueError as e:
             flash(sess, "error", str(e))
         return redirect("/admin/admins")
@@ -1391,9 +1445,9 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             return err
         if not admins.verify(sess["username"], current, code):
             audit.add("admin_password_change_failed", actor=actor(sess), ip=client_ip(request))
-            flash(sess, "error", "Nieprawidłowe obecne hasło lub kod 2FA.")
+            flash(sess, "error", _("Nieprawidłowe obecne hasło lub kod 2FA."))
         elif new != new2:
-            flash(sess, "error", "Nowe hasła różnią się.")
+            flash(sess, "error", _("Nowe hasła różnią się."))
         else:
             try:
                 admins.change_password(sess["username"], new)
@@ -1403,7 +1457,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
                     if s["username"] == sess["username"] and sid != current_sid:
                         sessions.pop(sid, None)
                 audit.add("admin_password_changed", actor=actor(sess), ip=client_ip(request))
-                flash(sess, "ok", "Hasło zostało zmienione.")
+                flash(sess, "ok", _("Hasło zostało zmienione."))
             except ValueError as e:
                 flash(sess, "error", str(e))
         return redirect("/admin/account")

@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from server import SERVER_VERSION
 from server.accounts import AuditLog, JsonFile
+from server.i18n import _, use_language
 from server.settings import SettingsStore
 
 log = logging.getLogger("keystead.ops")
@@ -142,7 +143,7 @@ class BackupService:
         with tarfile.open(archive, "r:gz") as tar:
             for member in tar.getmembers():
                 if not member.name.startswith("keystead-data") or ".." in member.name or member.name.startswith("/"):
-                    raise ValueError(f"Podejrzana ścieżka w archiwum: {member.name}")
+                    raise ValueError(_("Podejrzana ścieżka w archiwum: {name}", name=member.name))
             os.makedirs(staging)
             try:
                 tar.extractall(staging, filter="data")
@@ -151,7 +152,7 @@ class BackupService:
         restored_root = os.path.join(staging, "keystead-data")
         if not os.path.isdir(restored_root):
             shutil.rmtree(staging, ignore_errors=True)
-            raise ValueError("Archiwum nie zawiera katalogu keystead-data.")
+            raise ValueError(_("Archiwum nie zawiera katalogu keystead-data."))
 
         os.makedirs(previous)
         keep = {"backups", os.path.basename(staging), os.path.basename(previous)}
@@ -343,8 +344,12 @@ class BackgroundTasks:
         st = self.updates.status()
         finished = st.get("finished_at")
         if finished and st.get("state") in ("success", "failed", "rolled_back") and self.state.get().get("update_recorded") != finished:
+            from server.updater import translate_message
+            # Zadanie w tle (poza zapytaniem): komunikat w języku firmy – trafia też do powiadomień
+            with use_language(self.settings.section("general").get("language")):
+                message = translate_message(st)
             self.audit.add("update_finished", actor=st.get("requested_by") or "serwer", result=st.get("state"),
-                           version=st.get("version"), from_version=st.get("from_version"), message=st.get("message", "")[:200])
+                           version=st.get("version"), from_version=st.get("from_version"), message=message[:200])
             self.state.update(update_recorded=finished)
 
     def run_backup(self, automatic: bool = False) -> Optional[Dict[str, Any]]:

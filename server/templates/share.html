@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ _("Udostępnione hasło") }}{% if company %} – {{ company }}{% endif %}</title>
+<style>
+  :root { --accent: {{ accent }}; --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --danger: #f43f5e; --ok: #10b981; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #475569; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
+         background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { width: 100%; max-width: 520px; background: var(--card); border-radius: 14px; padding: 26px;
+         box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  h1 { margin: 0 0 6px; font-size: 21px; }
+  .company { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  p { margin: 8px 0; color: var(--muted); }
+  label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: transparent;
+          color: var(--text); font-size: 15px; }
+  button { margin-top: 16px; width: 100%; padding: 11px; border: 0; border-radius: 8px; background: var(--accent);
+           color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .field { margin-top: 12px; }
+  .field .name { font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 8px; align-items: stretch; }
+  .value { flex: 1; padding: 9px 11px; border-radius: 8px; background: rgba(148,163,184,.12); font-family: Consolas, monospace;
+           word-break: break-all; white-space: pre-wrap; }
+  .row button { width: auto; margin: 0; padding: 0 14px; font-size: 13px; }
+  .error { color: var(--danger); font-weight: 600; }
+  .note { margin-top: 18px; font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🔐 {{ _("Udostępnione hasło") }}</h1>
+  {% if company %}<div class="company">{{ company }}</div>{% endif %}
+  {% if not available %}
+    <p class="error">{{ _("Ten link już nie działa.") }}</p>
+    <p>{{ _("Został już otwarty, wygasł albo nadawca go odwołał. Poproś nadawcę o nowy link.") }}</p>
+  {% else %}
+  <div id="intro">
+    <p>{{ _("Ktoś przesłał Ci dane logowania przez KeyStead. Można je wyświetlić tylko raz – zaraz po wyświetleniu znikną z serwera.") }}</p>
+    {% if has_password %}
+    <label for="pw">{{ _("Hasło do linku") }}</label>
+    <input id="pw" type="password" autocomplete="off">
+    <p>{{ _("Hasło do linku nadawca przekazuje osobno (np. SMS-em lub telefonicznie).") }}</p>
+    {% endif %}
+    <button id="show" type="button">{{ _("Pokaż") }}</button>
+  </div>
+  <p id="error" class="error" hidden></p>
+  <div id="result" hidden>
+    <div id="fields"></div>
+    <p class="note">{{ _("Zapisz te dane teraz – po zamknięciu strony nie da się ich ponownie wyświetlić.") }}</p>
+  </div>
+  {% endif %}
+</main>
+{% if available %}
+<script nonce="{{ nonce }}">
+(() => {
+  const T = {{ texts | tojson }};
+  const ID = {{ share_id | tojson }}, HAS_PASSWORD = {{ has_password | tojson }}, ITERATIONS = {{ iterations }};
+  const $ = (id) => document.getElementById(id);
+  const enc = (s) => new TextEncoder().encode(s);
+  const concat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let i = 0;
+    for (const p of parts) { out.set(p, i); i += p.length; } return out; };
+  const sha = async (...parts) => new Uint8Array(await crypto.subtle.digest("SHA-256", concat(...parts)));
+  const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const b64url = (s) => b64(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  const fail = (text) => { $("error").textContent = text; $("error").hidden = false; };
+
+  // Klucz jest tylko w czesci adresu po "#" - przegladarka nie wysyla jej do serwera
+  let linkKey = null;
+  try { linkKey = b64url(location.hash.slice(1)); } catch (e) {}
+  if (!window.crypto || !crypto.subtle) { fail(T.https); $("show").disabled = true; return; }
+  if (!linkKey || linkKey.length !== 32) { fail(T.incomplete); $("show").disabled = true; return; }
+
+  async function keys(password) {
+    let pwBits = new Uint8Array(0);
+    if (HAS_PASSWORD) {
+      const base = await crypto.subtle.importKey("raw", enc(password), "PBKDF2", false, ["deriveBits"]);
+      pwBits = new Uint8Array(await crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt: linkKey, iterations: ITERATIONS, hash: "SHA-256" }, base, 256));
+    }
+    const master = await sha(enc("keystead-share-v1"), linkKey, pwBits);
+    return { enc: await sha(enc("enc"), master), proof: hex(await sha(enc("proof"), master)) };
+  }
+
+  function show(data) {
+    const box = $("fields");
+    for (const [key, label] of [["title", T.title], ["username", T.username], ["password", T.password],
+                                ["url", T.url], ["notes", T.notes]]) {
+      if (!data[key]) continue;
+      const field = document.createElement("div"); field.className = "field";
+      const name = document.createElement("div"); name.className = "name"; name.textContent = label;
+      const row = document.createElement("div"); row.className = "row";
+      const value = document.createElement("div"); value.className = "value"; value.textContent = data[key];
+      value.dataset.field = key;
+      const copy = document.createElement("button"); copy.type = "button"; copy.textContent = T.copy;
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(data[key]); copy.textContent = T.copied; } catch (e) {}
+      });
+      row.append(value, copy); field.append(name, row); box.append(field);
+    }
+    $("intro").hidden = true; $("result").hidden = false;
+  }
+
+  $("show").addEventListener("click", async () => {
+    $("error").hidden = true; $("show").disabled = true;
+    try {
+      const k = await keys(HAS_PASSWORD ? $("pw").value : "");
+      const resp = await fetch(`/s/${ID}/open`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                                  body: JSON.stringify({ proof: k.proof }) });
+      if (resp.status === 403) { fail(T.wrong); $("show").disabled = false; return; }
+      if (!resp.ok) { fail(resp.status === 410 ? T.burned : T.gone); return; }
+      const body = await resp.json();
+      const aes = await crypto.subtle.importKey("raw", k.enc, "AES-GCM", false, ["decrypt"]);
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(body.iv) }, aes, b64(body.ciphertext));
+      history.replaceState(null, "", location.pathname);  // klucz znika z paska adresu i historii
+      show(JSON.parse(new TextDecoder().decode(plain)));
+    } catch (e) { fail(T.error); }
+  });
+})();
+</script>
+{% endif %}
+</body>
+</html>

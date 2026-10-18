@@ -6,8 +6,10 @@ computers, so neither the administrator nor anyone who takes over the server can
 Each company runs its own server and decides how users reach it: Tailscale, any company VPN (WireGuard, OpenVPN,
 FortiClient, Cisco…), Cloudflare Tunnel or an existing reverse proxy. No public IP address is required.
 
-> **Language:** the admin panel and the KeyStead Manager app are currently in **Polish**. Panel and menu names are
-> given in Polish, followed by an English explanation.
+> **Languages:** the admin panel and the KeyStead Manager app are available in **English** and **Polish**.
+> Each administrator picks the panel language with the switch at the bottom of every page (the browser
+> language is used until then). E-mails, notifications and the panel default follow the **company language**
+> in **Settings → ⚙️ General**.
 
 **Contents:**
 [1. Installation](#1-installation-ubuntu-2204--2404-debian-12) ·
@@ -75,23 +77,23 @@ Address: `<server address>/admin`. The installer prints the exact address and a 
 1. Open the panel, enter the token, and set the administrator login and password (at least 12 characters).
 2. Scan the QR code with an authenticator app (Google or Microsoft Authenticator, Aegis…). Signing in to the panel
    always requires a 2FA code.
-3. Create users: **Użytkownicy → Nowy użytkownik** (Users → New user). The panel immediately shows an
+3. Create users: **Users → ➕ New user**. The panel immediately shows an
    **activation code** (for example, `K7QM-4XTP-9HRW`) to give to the employee.
 
-Activation codes are one-time and valid for 24 hours (change this in **Ustawienia**, Settings). Each device
+Activation codes are one-time and valid for 24 hours (change this in **Settings**). Each device
 needs its own code.
 
 ### Panel sections
 
 | Section | What it contains |
 |---|---|
-| **Użytkownicy** (Users) | Accounts, devices and activation codes (also sent by e-mail); vault version history with restore; 2FA reset; account block or deletion; **emergency mode**, which cuts off all devices with one button. The user card also has **password reset** and **employee offboarding**. |
-| **Raport** (Reports) | Each user's vault audit score (breached, reused and weak passwords, missing 2FA). The server receives **numbers only**, never passwords or account names. PDF reports and compliance documents. |
-| **Stan serwera** (Server status) | Version, uptime, disk space, active devices, sync chart, update information. |
-| **Kopie** (Backups) | Full server backup on demand and daily at a chosen time, rotation, archive download. |
-| **Dziennik** (Audit log) | Sign-ins, device activations, vault saves, failed attempts. Filters by event type, text and date, and CSV export. |
-| **Ustawienia** (Settings) | General settings, **security policies**, account recovery, administrator notifications (SMTP e-mail, Teams, Slack, Discord, ntfy or any webhook), company name and logo, updates. |
-| **Administratorzy** (Administrators) | Invitations (one-time link) with the role *Administrator* or *Pomoc techniczna* (Helpdesk: view only, plus activation codes for new accounts). |
+| **Users** | Accounts, devices and activation codes (also sent by e-mail); vault version history with restore; 2FA reset; account block or deletion; **emergency mode**, which cuts off all devices with one button. The user card also has **password reset** and **employee offboarding**. |
+| **Report** | Each user's vault audit score (breached, reused and weak passwords, missing 2FA). The server receives **numbers only**, never passwords or account names. PDF reports and compliance documents. |
+| **Server status** | Version, uptime, disk space, active devices, sync chart, update information. |
+| **Backups** | Full server backup on demand and daily at a chosen time, rotation, archive download. |
+| **Audit log** | Sign-ins, device activations, vault saves, failed attempts. Filters by event type, text and date, and CSV export. |
+| **Settings** | General settings and company language, **security policies**, account recovery, administrator notifications (SMTP e-mail, Teams, Slack, Discord, ntfy or any webhook), company name and logo, updates. |
+| **Administrators** | Invitations (one-time link) with the role *Administrator* or *Helpdesk* (view only, plus activation codes for new accounts). |
 
 ### Security policies
 
@@ -104,7 +106,23 @@ Apps apply policies within about 30 seconds:
 - security reports sent from the apps;
 - user 2FA when adding a new device (set up with the first device);
 - Windows Hello (and how often the master password is required), Autotype, attachments (size and storage limits,
-  or disabled completely).
+  or disabled completely);
+- **app plugins** (Connect button, SSH agent, YubiKey, secure links and others): untick the ones staff may not use.
+
+### Secure password links
+
+With the *Secure password link* plugin, users can send a password to someone outside KeyStead as a one-time link
+`https://<server address>/s/<id>#<key>`:
+- the app encrypts the content; the key is only in the part after `#`, which browsers never send to the server;
+- the server stores the ciphertext in `shares.json` and deletes it as soon as the recipient clicks **Show**
+  (previews in Teams or Outlook don't use the link up);
+- links expire after 1 hour to 7 days, and after 5 wrong link passwords;
+- the audit log records created and opened links (never the content); notifications are available for
+  *A secure password link was opened*.
+
+The `/s/` page is public (outside the panel's network limits). Recipients outside your network can only open it if
+the server address is reachable from the internet (e.g. Tailscale Funnel), and the page needs **https**: browsers
+only allow the decryption code on secure connections.
 
 ### Attachments
 
@@ -130,7 +148,7 @@ sudo keystead-admin restore-backup /var/lib/keystead/backups/keystead-backup-YYY
 sudo systemctl start keystead
 ```
 
-Keep copies of backups **off the server** as well, for example by downloading the archive from **Kopie**.
+Keep copies of backups **off the server** as well, for example by downloading the archive from **Backups**.
 
 ---
 
@@ -140,22 +158,20 @@ For employees who forgot their master password. There are two ways.
 
 ### A. Recovery with the company key file (most secure)
 
-1. In KeyStead Manager, the administrator opens **Ustawienia → Odzyskiwanie dostępu → Narzędzia administratora →
-   Utwórz klucz odzyskiwania firmy** (Settings → Account recovery → Administrator tools → Create company recovery
-   key). The private key file (password-protected) stays with the administrator and never goes to the server.
-2. Paste the public key in the panel under **Ustawienia → Odzyskiwanie dostępu (firma)** (Settings → Company
-   recovery) and turn the option on. Users' apps add the key during sync. Users see its fingerprint, and changing
+1. In KeyStead Manager, the administrator opens **Settings → 🔑 Account recovery → Company admin tools →
+   Create company recovery key**. The private key file (password-protected) stays with the administrator and never goes to the server.
+2. Paste the public key in the panel under **Settings → 🔐 Account recovery (company)** and turn the option on. Users' apps add the key during sync. Users see its fingerprint, and changing
    the key requires their consent.
-3. To recover a user: on the user card, click **Pobierz pakiet odzyskiwania** (Download recovery package). In the
-   app, choose "Odzyskaj dostęp użytkownika" (Recover user access) and provide the package, key file and key
-   password. Then upload the result in the panel (**Wgraj wynik**) and give the user the temporary password.
+3. To recover a user: on the user card, click **⬇️ Download recovery package**. In the
+   app, choose **Recover user access** and provide the package, key file and key
+   password. Then upload the result in the panel (**Upload recovery result**) and give the user the temporary password.
    The app makes them set their own password at the next unlock.
 
 ### B. One-click reset from the panel
 
-Under **Ustawienia → Odzyskiwanie dostępu**, you can store the company key on the server, encrypted with an
+Under **Settings → 🔐 Account recovery (company)**, you can store the company key on the server, encrypted with an
 **IT department password**. Generate a new key, or upload an existing `.ksorgkey` file. After that, on the user
-card, enter the IT password and click **Resetuj hasło główne** (Reset master password). The panel shows
+card, enter the IT password and click **🔑 Reset master password**. The panel shows
 a temporary password, and the app makes the user change it at the next sign-in.
 
 > **Trade-off:** this is more convenient, but anyone who takes over the server *and* learns the IT password can open
@@ -165,13 +181,13 @@ a temporary password, and the app makes the user change it at the next sign-in.
 Reset works only for vaults that already contain the company key; the user card shows whether a vault does.
 
 Users can also create a **personal recovery code** in the app and recover access themselves with
-"Nie pamiętam hasła" (I forgot my password) on the login screen.
+**Forgot password** on the login screen.
 
 ---
 
 ## 4. Employee offboarding
 
-On the user card, open the **👋 Odejście pracownika** (Employee leaving) section and type the user's login to confirm.
+On the user card, open the **👋 Employee offboarding** section and type the user's login to confirm.
 KeyStead then does the following:
 
 1. **Blocks the account** and **revokes all devices** immediately.
@@ -179,7 +195,7 @@ KeyStead then does the following:
    username, **never passwords**. Mark each item as changed or skipped. The checklist is deleted from the server
    when you finish the process.
 3. Optionally **hands the employee's entries and attachments over to a successor's vault**, in the category
-   "Przekazane: <name>" (Handed over: <name>).
+   "Transferred: <name>" (named in the company language).
 
 Steps 2 and 3 need the **IT department password** from [method B](#b-one-click-reset-from-the-panel). The
 employee's vault is opened only in server memory, with the company key. Without the IT password, the account is
@@ -189,22 +205,22 @@ still blocked and its devices revoked, and you fill in the checklist by hand.
 
 ## 5. Reports and compliance
 
-Under **Raport** (Reports):
+Under **Report**:
 - **PDF security report:** average score, 90-day trend (the server stores a daily summary), and a per-user list of
   breached, weak and reused passwords and 2FA status. Numbers only, never passwords.
-- **📄 Raport zgodności (PDF)** (Compliance report): evidence for **NIS2 / the Polish National Cybersecurity System
+- **📄 Compliance report (PDF)**: evidence for **NIS2 / the Polish National Cybersecurity System
   Act (KSC)** and **GDPR (RODO)**. It covers policies, accounts and permissions, 2FA, password hygiene, backups,
   encryption, updates and the audit log, with automatic recommendations that refer to the measures in Article 21
   of NIS2.
-- **📝 Polityka zarządzania hasłami (PDF)** (Password management policy): a ready-made internal policy document
+- **📝 Password management policy (PDF)**: a ready-made internal policy document
   filled in with the values from your settings, ready to approve and sign.
 
 ---
 
 ## 6. Updates
 
-Go to **Stan serwera → Aktualizacja i historia wersji** (Server status → Update and version history). When a new
-release is published, the panel shows **Zaktualizuj do X.Y.Z** (Update to X.Y.Z) and its progress: download →
+Go to **Server status → Update and version history**. When a new
+release is published, the panel shows **Update to X.Y.Z** and its progress: download →
 signature check → data backup → install → restart → health check.
 
 - The panel service has no privileges and only files a request. A separate `keystead-updater` service, started by
@@ -213,7 +229,7 @@ signature check → data backup → install → restart → health check.
   `ssh-keygen -Y verify`). Tampered or unsigned files are rejected before anything changes.
 - Each version lives in its own directory, `/opt/keystead/releases/<version>`, and `/opt/keystead/current` points to
   the active one. If the new version doesn't respond after the restart, the server **rolls back automatically**.
-  The last 3 versions are kept, and **Przywróć poprzednią wersję** (Restore previous version) undoes an update by hand.
+  The last 3 versions are kept, and **Restore the previous version** undoes an update by hand.
 - Status from the terminal: `sudo sh -c 'cd /opt/keystead/current && venv/bin/python -m server.updater status'`.
   Logs: `journalctl -u keystead-updater`.
 
@@ -223,10 +239,10 @@ signature check → data backup → install → restart → health check.
 
 Users download the Windows app from the server's permanent link, **`https://<server address>/download`**. This link
 is included with activation codes and e-mails. It points to the latest installer on GitHub, or to an address you set
-in **Ustawienia → Ogólne → Adres instalatora aplikacji** (Settings → General → App installer address). After that,
+in **Settings → ⚙️ General → App installer address**. After that,
 the app updates itself to new signed versions.
 
-In the app, on the login screen, the user opens the **🌐 Serwer** (Server) tab and enters:
+In the app, on the login screen, the user opens the **🌐 Server** tab and enters:
 1. the server address (or clicks **🔍 Tailscale** to detect it),
 2. the activation code from the administrator,
 3. their master password.
@@ -270,7 +286,7 @@ Server data lives in `/var/lib/keystead` (encrypted vaults and token hashes only
 ## Versions, author and licence
 
 - **Versions:** the first two numbers are shared by the app and the server; the last one is for fixes in one part
-  only. App **2.0.x** works with server **2.0.x** and newer.
+  only. App **2.1.x** works with server **2.1.x** and newer.
 - **Author:** Łukasz Kubieniec – [github.com/facior](https://github.com/facior)
 - **Licence:** © 2026 Łukasz Kubieniec. All rights reserved. This is proprietary software. Publishing the source code
   does not grant a licence; see [LICENSE](../LICENSE).

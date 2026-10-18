@@ -1,66 +1,64 @@
 {% extends "base.html" %}
-{% block title %}Raport bezpieczeństwa{% endblock %}
+{% block title %}{{ _("Raport bezpieczeństwa") }}{% endblock %}
 {% block nav_reports %}active{% endblock %}
 {% block content %}
-<h1>Raport bezpieczeństwa</h1>
-<p class="sub">Zbiorcze wyniki audytu sejfów przesyłane przez aplikacje użytkowników. Serwer otrzymuje <b>wyłącznie liczby</b> –
-  nigdy hasła, nazwy kont ani adresy stron.</p>
+<h1>{{ _("Raport bezpieczeństwa") }}</h1>
+<p class="sub">{{ _h("Zbiorcze wyniki audytu sejfów przesyłane przez aplikacje użytkowników. Serwer otrzymuje <b>wyłącznie liczby</b> – nigdy hasła, nazwy kont ani adresy stron.") }}</p>
 <form method="get" action="/admin/reports.pdf" style="margin-bottom:16px">
-  <button type="submit" class="secondary">📄 Pobierz raport PDF (podsumowanie, trend, użytkownicy)</button>
+  <button type="submit" class="secondary">{{ _("📄 Pobierz raport PDF (podsumowanie, trend, użytkownicy)") }}</button>
 </form>
 
 <div class="card" id="zgodnosc">
-  <h2>📋 Zgodność: NIS2 / ustawa o KSC, RODO</h2>
-  <p class="muted" style="margin-top:0">Dokumenty dla audytora i kierownictwa, generowane z bieżących ustawień i dziennika zdarzeń.
-    Nie zawierają haseł ani nazw kont z sejfów.</p>
+  <h2>{{ _("📋 Zgodność: NIS2 / ustawa o KSC, RODO") }}</h2>
+  <p class="muted" style="margin-top:0">{{ _("Dokumenty dla audytora i kierownictwa, generowane z bieżących ustawień i dziennika zdarzeń.") }}
+    {{ _("Nie zawierają haseł ani nazw kont z sejfów.") }}</p>
   <div class="row">
     <form method="get" action="/admin/reports/compliance.pdf" class="row" style="gap:8px">
-      <div class="field" style="min-width:150px;flex:0 0 auto"><label for="cdays">Okres dziennika</label>
+      <div class="field" style="min-width:150px;flex:0 0 auto"><label for="cdays">{{ _("Okres dziennika") }}</label>
         <select id="cdays" name="days">
-          <option value="30">30 dni</option><option value="90" selected>90 dni</option>
-          <option value="180">180 dni</option><option value="365">rok</option>
+          <option value="30">{{ _("30 dni") }}</option><option value="90" selected>{{ _("90 dni") }}</option>
+          <option value="180">{{ _("180 dni") }}</option><option value="365">{{ _("rok") }}</option>
         </select></div>
-      <button type="submit">📄 Raport zgodności (PDF)</button>
+      <button type="submit">{{ _("📄 Raport zgodności (PDF)") }}</button>
     </form>
     <form method="get" action="/admin/reports/policy.pdf" class="inline" style="margin-top:22px">
-      <button type="submit" class="secondary">📝 Polityka zarządzania hasłami (PDF)</button>
+      <button type="submit" class="secondary">{{ _("📝 Polityka zarządzania hasłami (PDF)") }}</button>
     </form>
   </div>
-  <p class="help">Raport: polityki, konta i uprawnienia, 2FA, higiena haseł, kopie zapasowe, szyfrowanie, aktualizacje, dziennik
-    oraz automatyczne zalecenia – z odwołaniami do środków z art. 21 NIS2. Polityka: gotowy dokument wewnętrzny z wartościami
-    z Ustawień, do zatwierdzenia i podpisania.</p>
+  <p class="help">{{ _("Raport: polityki, konta i uprawnienia, 2FA, higiena haseł, kopie zapasowe, szyfrowanie, aktualizacje, dziennik oraz automatyczne zalecenia – z odwołaniami do środków z art. 21 NIS2.") }}
+    {{ _("Polityka: gotowy dokument wewnętrzny z wartościami z Ustawień, do zatwierdzenia i podpisania.") }}</p>
 </div>
 
 {% if not enabled %}
-<div class="flash error">Raporty są wyłączone w politykach bezpieczeństwa. <a href="/admin/settings#polityki">Włącz je</a>, aby aplikacje zaczęły je przesyłać.</div>
+<div class="flash error">{{ _h('Raporty są wyłączone w politykach bezpieczeństwa. <a href="/admin/settings#polityki">Włącz je</a>, aby aplikacje zaczęły je przesyłać.') }}</div>
 {% endif %}
 
 <div class="grid">
-  <div class="stat"><b>{% if summary.avg is not none %}{{ summary.avg }}/100{% else %}—{% endif %}</b><span>Średni wynik firmy</span></div>
-  <div class="stat"><b>{{ summary.count }}</b><span>Użytkownicy z raportem</span></div>
-  <div class="stat"><b>{{ summary.breached }}</b><span>Hasła w wyciekach</span></div>
-  <div class="stat"><b>{{ summary.reused }} / {{ summary.weak }}</b><span>Powtórzone / słabe</span></div>
+  <div class="stat"><b>{% if summary.avg is not none %}{{ summary.avg }}/100{% else %}—{% endif %}</b><span>{{ _("Średni wynik firmy") }}</span></div>
+  <div class="stat"><b>{{ summary.count }}</b><span>{{ _("Użytkownicy z raportem") }}</span></div>
+  <div class="stat"><b>{{ summary.breached }}</b><span>{{ _("Hasła w wyciekach") }}</span></div>
+  <div class="stat"><b>{{ summary.reused }} / {{ summary.weak }}</b><span>{{ _("Powtórzone / słabe") }}</span></div>
 </div>
 
 <div class="card">
-  <h2>Kto wymaga uwagi</h2>
-  <p class="muted" style="margin-top:0">Posortowane od najniższego wyniku.</p>
+  <h2>{{ _("Kto wymaga uwagi") }}</h2>
+  <p class="muted" style="margin-top:0">{{ _("Posortowane od najniższego wyniku.") }}</p>
   <div class="table-wrap">
   <table class="stack">
-    <thead><tr><th>Użytkownik</th><th>Wynik</th><th>Wycieki</th><th>Powtórzone</th><th>Słabe</th><th class="hide-sm">Bez 2FA</th><th class="hide-sm">Stare</th><th class="hide-sm">Raport z</th></tr></thead>
+    <thead><tr><th>{{ _("Użytkownik") }}</th><th>{{ _("Wynik") }}</th><th>{{ _("Wycieki") }}</th><th>{{ _("Powtórzone") }}</th><th>{{ _("Słabe") }}</th><th class="hide-sm">{{ _("Bez 2FA") }}</th><th class="hide-sm">{{ _("Stare") }}</th><th class="hide-sm">{{ _("Raport z") }}</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
         <td><a href="/admin/users/{{ r.user_id }}"><b>{{ r.display_name }}</b></a><br><span class="muted mono">{{ r.username }}</span></td>
         {% if r.report %}
-        <td data-label="Wynik"><span class="score {{ 'good' if r.report.score >= 80 else ('mid' if r.report.score >= 50 else 'bad') }}">{{ r.report.score }}</span>
+        <td data-label="{{ _("Wynik") }}"><span class="score {{ 'good' if r.report.score >= 80 else ('mid' if r.report.score >= 50 else 'bad') }}">{{ r.report.score }}</span>
           <div class="meter"><span style="width:{{ r.report.score }}%"></span></div></td>
-        <td data-label="Wycieki">{% if r.report.breached %}<span class="badge off">{{ r.report.breached }}</span>{% else %}0{% endif %}{% if not r.report.hibp_checked %} <span class="muted" title="Bez sprawdzenia wycieków">?</span>{% endif %}</td>
-        <td data-label="Powtórzone">{{ r.report.reused }}</td><td data-label="Słabe">{{ r.report.weak }}</td>
-        <td class="hide-sm" data-label="Bez 2FA">{{ r.report.missing_totp }}</td><td class="hide-sm" data-label="Stare">{{ r.report.stale }}</td>
-        <td class="hide-sm" data-label="Raport z">{{ r.report.received_at|dt }}</td>
+        <td data-label="{{ _("Wycieki") }}">{% if r.report.breached %}<span class="badge off">{{ r.report.breached }}</span>{% else %}0{% endif %}{% if not r.report.hibp_checked %} <span class="muted" title="{{ _("Bez sprawdzenia wycieków") }}">?</span>{% endif %}</td>
+        <td data-label="{{ _("Powtórzone") }}">{{ r.report.reused }}</td><td data-label="{{ _("Słabe") }}">{{ r.report.weak }}</td>
+        <td class="hide-sm" data-label="{{ _("Bez 2FA") }}">{{ r.report.missing_totp }}</td><td class="hide-sm" data-label="{{ _("Stare") }}">{{ r.report.stale }}</td>
+        <td class="hide-sm" data-label="{{ _("Raport z") }}">{{ r.report.received_at|dt }}</td>
         {% else %}
-        <td colspan="7" class="muted">brak raportu</td>
+        <td colspan="7" class="muted">{{ _("brak raportu") }}</td>
         {% endif %}
       </tr>
     {% endfor %}

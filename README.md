@@ -19,10 +19,11 @@ nor anyone who takes over the server can read them.
 - 📋 **Compliance reports (PDF)** for NIS2 / the Polish National Cybersecurity System Act (KSC) and GDPR, plus a
   ready-to-use password management policy
 - ⬆️ **Signed updates from the panel**, with automatic rollback if the new version fails
+- 🗣️ **English and Polish** in the panel, the app, e-mails and PDF reports
 - 🌐 **No public IP needed:** works over Tailscale, Tailscale Funnel, Cloudflare Tunnel, your company VPN or an
   existing reverse proxy
 
-> **Language:** the admin panel and the app are currently in **Polish**.
+> **Languages:** the admin panel and the app are available in **English** and **Polish**.
 
 ## Quick start (Ubuntu 22.04 / 24.04, Debian 12)
 
@@ -53,7 +54,7 @@ sudo bash server/deploy/install.sh --mode tailscale
 ## Versions
 
 The first two numbers are shared by the app and the server; the last one is for fixes in one part only.
-App **2.0.x** works with server **2.0.x** and newer.
+App **2.1.x** works with server **2.1.x** and newer.
 
 ## Author and licence
 

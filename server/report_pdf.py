@@ -11,13 +11,15 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from server.i18n import _, current_language
+
 FONT_CANDIDATES = [
     ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
     ("/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"),
     (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\arialbd.ttf"),
     (r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\segoeuib.ttf"),
 ]
-_PL = str.maketrans("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ–—„”“’…", "acelnoszzACELNOSZZ--\"\"\"'.")
+_PL = str.maketrans("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ–—„”“’…", "acelnoszzACELNOSZZ--\"\"\"'.")  # i18n: data
 
 
 # --------------------------------------------------------------------- dane
@@ -83,6 +85,18 @@ class ReportHistory:
 
 
 # --------------------------------------------------------------------- PDF
+def fmt_datetime(dt: datetime, time: bool = True) -> str:
+    """Data (i godzina) w formacie języka bieżącego zapytania: pl 17.10.2026 14:05, en 2026-10-17 14:05."""
+    if current_language() == "en":
+        return dt.strftime("%Y-%m-%d %H:%M" if time else "%Y-%m-%d")
+    return dt.strftime("%d.%m.%Y %H:%M" if time else "%d.%m.%Y")
+
+
+def fmt_iso_date(day: str) -> str:
+    """„2026-10-17” → 17.10.2026 (pl) albo bez zmian (en)."""
+    return day if current_language() == "en" else ".".join(reversed(day.split("-")))
+
+
 def _find_fonts():
     for regular, bold in FONT_CANDIDATES:
         if os.path.isfile(regular) and os.path.isfile(bold):
@@ -109,7 +123,7 @@ def build_pdf(company: str, rows: List[Dict[str, Any]], history: List[Dict[str, 
         family = "Body"
     else:
         family = "Helvetica"
-    pdf.set_title(t(f"Raport bezpieczeństwa – {company or 'KeyStead'}"))
+    pdf.set_title(t(_("Raport bezpieczeństwa – {company}", company=company or "KeyStead")))
     pdf.set_creator("KeyStead Server")
     pdf.add_page()
 
@@ -119,21 +133,23 @@ def build_pdf(company: str, rows: List[Dict[str, Any]], history: List[Dict[str, 
     pdf.set_text_color(255, 255, 255)
     pdf.set_font(family, "B", 18)
     pdf.set_xy(12, 7)
-    pdf.cell(0, 9, t("Raport bezpieczeństwa haseł"))
+    pdf.cell(0, 9, t(_("Raport bezpieczeństwa haseł")))
     pdf.set_font(family, "", 10)
     pdf.set_xy(12, 17)
-    pdf.cell(0, 6, t(f"{company or 'KeyStead Server'}  ·  wygenerowano {datetime.now():%d.%m.%Y %H:%M}"))
+    pdf.cell(0, 6, t(_("{company}  ·  wygenerowano {date}", company=company or "KeyStead Server",
+                       date=fmt_datetime(datetime.now()))))
     pdf.set_text_color(30, 41, 59)
     pdf.set_y(36)
 
     # Kafelki
+    breached_label = _("Hasła w wyciekach")
     tiles = [
-        ("Średni wynik", f"{summary['avg_score']}/100" if summary["avg_score"] is not None else "—"),
-        ("Użytkownicy", f"{summary['active_users']} / {summary['users']}"),
-        ("Hasła w wyciekach", str(summary["breached"])),
-        ("Słabe / powtórzone", f"{summary['weak']} / {summary['reused']}"),
-        ("Konta z 2FA (urządzenia)", f"{summary['users_2fa']} / {summary['users']}"),
-        ("Raporty od aplikacji", f"{summary['reports']} / {summary['users']}"),
+        (_("Średni wynik"), f"{summary['avg_score']}/100" if summary["avg_score"] is not None else "—"),
+        (_("Użytkownicy"), f"{summary['active_users']} / {summary['users']}"),
+        (breached_label, str(summary["breached"])),
+        (_("Słabe / powtórzone"), f"{summary['weak']} / {summary['reused']}"),
+        (_("Konta z 2FA (urządzenia)"), f"{summary['users_2fa']} / {summary['users']}"),
+        (_("Raporty od aplikacji"), f"{summary['reports']} / {summary['users']}"),
     ]
     x0, y0, w, h = 12, pdf.get_y(), 60, 20
     for i, (label, value) in enumerate(tiles):
@@ -146,7 +162,7 @@ def build_pdf(company: str, rows: List[Dict[str, Any]], history: List[Dict[str, 
         pdf.cell(w - 6, 5, t(label.upper()))
         pdf.set_xy(x + 3, y + 8.5)
         pdf.set_font(family, "B", 15)
-        danger = label == "Hasła w wyciekach" and summary["breached"]
+        danger = label == breached_label and summary["breached"]
         pdf.set_text_color(225, 29, 72) if danger else pdf.set_text_color(30, 41, 59)
         pdf.cell(w - 6, 9, t(value))
     pdf.set_text_color(30, 41, 59)
@@ -154,7 +170,7 @@ def build_pdf(company: str, rows: List[Dict[str, Any]], history: List[Dict[str, 
 
     # Trend
     pdf.set_font(family, "B", 12)
-    pdf.cell(0, 8, t("Trend średniego wyniku (ostatnie 90 dni)"), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 8, t(_("Trend średniego wyniku (ostatnie 90 dni)")), new_x="LMARGIN", new_y="NEXT")
     points = [(d["date"], d.get("avg_score")) for d in history[-90:] if d.get("avg_score") is not None]
     cx, cy, cw, ch = 14, pdf.get_y() + 2, 182, 42
     pdf.set_draw_color(203, 213, 225)
@@ -171,53 +187,55 @@ def build_pdf(company: str, rows: List[Dict[str, Any]], history: List[Dict[str, 
         pdf.set_draw_color(79, 70, 229)
         pdf.set_line_width(0.6)
         step = cw / (len(points) - 1)
-        coords = [(cx + i * step, cy + ch - ch * max(0, min(100, int(s))) / 100) for i, (_, s) in enumerate(points)]
+        coords = [(cx + i * step, cy + ch - ch * max(0, min(100, int(s))) / 100) for i, (_unused, s) in enumerate(points)]
         for (ax, ay), (bx, by) in zip(coords, coords[1:]):
             pdf.line(ax, ay, bx, by)
         pdf.set_line_width(0.2)
         for label_i in (0, len(points) - 1):
             d = points[label_i][0]
             pdf.set_xy(coords[label_i][0] - 10, cy + ch + 1)
-            pdf.cell(20, 4, f"{d[8:10]}.{d[5:7]}", align="C")
+            pdf.cell(20, 4, f"{d[5:7]}-{d[8:10]}" if current_language() == "en" else f"{d[8:10]}.{d[5:7]}", align="C")
     else:
         pdf.set_xy(cx, cy + ch / 2 - 3)
-        pdf.cell(cw, 6, t("Za mało danych – trend pojawi się po kilku dniach działania serwera."), align="C")
+        pdf.cell(cw, 6, t(_("Za mało danych – trend pojawi się po kilku dniach działania serwera.")), align="C")
     pdf.set_text_color(30, 41, 59)
     pdf.set_y(cy + ch + 9)
 
     # Tabela użytkowników (najsłabsze wyniki najpierw)
     pdf.set_font(family, "B", 12)
-    pdf.cell(0, 8, t("Użytkownicy"), new_x="LMARGIN", new_y="NEXT")
-    cols = [("Użytkownik", 58), ("Wynik", 18), ("Wycieki", 18), ("Słabe", 16), ("Powt.", 16), ("Stare", 16),
-            ("2FA", 14), ("Urządz.", 16), ("Raport", 14)]
+    pdf.cell(0, 8, t(_("Użytkownicy")), new_x="LMARGIN", new_y="NEXT")
+    user_col, breached_col = _("Użytkownik"), _("Wycieki")
+    cols = [(user_col, 58), (_("Wynik"), 18), (breached_col, 18), (_("Słabe"), 16), (_("Powt."), 16), (_("Stare"), 16),
+            ("2FA", 14), (_("Urządz."), 16), (_("Raport"), 14)]
     pdf.set_font(family, "B", 8)
     pdf.set_fill_color(226, 232, 240)
     for name, width in cols:
-        pdf.cell(width, 7, t(name), border=0, fill=True, align="C" if name != "Użytkownik" else "L")
+        pdf.cell(width, 7, t(name), border=0, fill=True, align="C" if name != user_col else "L")
     pdf.ln()
     pdf.set_font(family, "", 8)
     ordered = sorted(rows, key=lambda r: (r["report"] is None, (r["report"] or {}).get("score", 0)))
     for i, r in enumerate(ordered):
         rep = r["report"] or {}
         pdf.set_fill_color(248, 250, 252) if i % 2 else pdf.set_fill_color(255, 255, 255)
-        name = r["name"] + (" (zablokowane)" if r["disabled"] else "")
+        name = r["name"] + (" (" + _("zablokowane") + ")" if r["disabled"] else "")
         values = [name[:40], rep.get("score", "—"), rep.get("breached", "—"), rep.get("weak", "—"),
-                  rep.get("reused", "—"), rep.get("stale", "—"), "tak" if r["has_2fa"] else "nie", r["devices"],
+                  rep.get("reused", "—"), rep.get("stale", "—"), _("tak") if r["has_2fa"] else _("nie"), r["devices"],
                   (rep.get("received_at") or "—")[:10]]
         for (col, width), value in zip(cols, values):
-            if col == "Wycieki" and isinstance(value, int) and value:
+            if col == breached_col and isinstance(value, int) and value:
                 pdf.set_text_color(225, 29, 72)
-            pdf.cell(width, 6.5, t(value), fill=True, align="L" if col == "Użytkownik" else "C")
+            pdf.cell(width, 6.5, t(value), fill=True, align="L" if col == user_col else "C")
             pdf.set_text_color(30, 41, 59)
         pdf.ln()
     if not rows:
-        pdf.cell(0, 7, t("Brak użytkowników."), new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 7, t(_("Brak użytkowników.")), new_x="LMARGIN", new_y="NEXT")
 
     pdf.ln(4)
     pdf.set_font(family, "", 7)
     pdf.set_text_color(100, 116, 139)
-    pdf.multi_cell(0, 4, t(
+    pdf.multi_cell(0, 4, t(_(
         "Raport zawiera wyłącznie liczby przesłane przez aplikacje KeyStead Manager (audyt sejfu wykonywany lokalnie na "
         "komputerze użytkownika). Serwer nie zna haseł ani nazw kont zapisanych w sejfach. Wynik 0–100: kary za hasła "
-        f"w wyciekach, powtórzone, słabe, bez 2FA i niezmieniane ponad 180 dni. KeyStead Server {server_version}"))
+        "w wyciekach, powtórzone, słabe, bez 2FA i niezmieniane ponad 180 dni. KeyStead Server {version}",
+        version=server_version)))
     return bytes(pdf.output())

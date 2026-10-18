@@ -9,6 +9,7 @@ import copy
 from typing import Any, Dict
 
 from server.accounts import JsonFile
+from server.i18n import N_
 import os
 
 DEFAULTS: Dict[str, Any] = {
@@ -17,6 +18,7 @@ DEFAULTS: Dict[str, Any] = {
         "enrollment_ttl_hours": 24,    # ważność kodów aktywacyjnych
         "public_url": "",              # nadpisuje KS_PUBLIC_URL (adres pokazywany użytkownikom)
         "app_download_url": "",        # własny adres instalatora aplikacji; puste = najnowsze wydanie z GitHuba
+        "language": "pl",              # język firmy: e-maile, powiadomienia, domyślny język panelu i komunikatów
     },
     # Polityki wymuszane w aplikacji KeyStead Manager każdego użytkownika
     "policy": {
@@ -36,6 +38,7 @@ DEFAULTS: Dict[str, Any] = {
         "allow_attachments": True,     # zaszyfrowane pliki przy wpisach
         "max_attachment_mb": 10,
         "attachment_quota_mb": 200,
+        "blocked_plugins": [],         # wtyczki aplikacji zablokowane przez firmę (identyfikatory z PLUGIN_LABELS)
     },
     # Odzyskiwanie dostępu przez firmę: klucz publiczny dla aplikacji; prywatny ma administrator (plik .ksorgkey)
     # albo – opcjonalnie – serwer, zaszyfrowany hasłem działu IT („escrow”, reset hasła z panelu)
@@ -74,23 +77,42 @@ DEFAULTS: Dict[str, Any] = {
     },
 }
 
+# Wbudowane wtyczki aplikacji (ta sama lista identyfikatorów co core/plugins.py w aplikacji). Administrator może je
+# blokować w politykach; zablokowanie wtyczki „w przygotowaniu” działa od razu po jej pojawieniu się w aplikacji.
+PLUGIN_LABELS = {
+    "connect": N_("Przycisk „Połącz” – RDP, SSH, WinBox, AnyDesk, TeamViewer jednym kliknięciem"),
+    "expiry": N_("Data ważności hasła i przypomnienia o zmianie"),
+    "qr_import": N_("Kod QR 2FA z obrazka"),
+    "qr_show": N_("Hasło jako kod QR (przeniesienie na telefon)"),
+    "templates": N_("Szablony wpisów"),
+    "colored_password": N_("Kolorowe hasło"),
+    "floating_panel": N_("Pływający panel z ulubionymi wpisami"),
+    "pick_chars": N_("Wybrane znaki hasła"),
+    "ssh_agent": N_("Klucze SSH w sejfie (agent SSH dla PuTTY, WinSCP, ssh i git)"),
+    "secure_send": N_("Bezpieczny link do hasła (jednorazowe, zaszyfrowane linki dla osób spoza firmy)"),
+    "yubikey": N_("Klucz YubiKey jako drugi składnik hasła głównego"),
+    "passkeys": N_("Passkeys (w przygotowaniu)"),
+}
+
 EVENT_LABELS = {
-    "admin_login_failed": "Nieudane logowanie do panelu",
-    "admin_login_blocked": "Zablokowanie logowania do panelu po serii prób",
-    "api_ip_blocked": "Zablokowanie adresu IP po nieudanych próbach urządzeń",
-    "enroll_ip_blocked": "Zablokowanie adresu IP po próbach zgadnięcia kodu aktywacyjnego",
-    "device_enrolled": "Dodanie nowego urządzenia",
-    "device_revoked": "Odcięcie urządzenia",
-    "user_created": "Utworzenie użytkownika",
-    "user_disabled": "Zablokowanie konta",
-    "devices_revoked_all": "Odcięcie wszystkich urządzeń (tryb awaryjny)",
-    "disk_low": "Mało miejsca na dysku",
-    "backup_failed": "Nieudana kopia zapasowa serwera",
-    "update_available": "Dostępna nowa wersja serwera",
-    "update_finished": "Zakończenie aktualizacji serwera (sukces lub błąd)",
-    "vault_password_reset_by_admin": "Reset hasła głównego użytkownika przez administratora",
-    "vault_reset_failed": "Nieudany reset hasła (błędne hasło działu IT)",
-    "user_offboarded": "Odejście pracownika (blokada konta i lista haseł do zmiany)",
+    "admin_login_failed": N_("Nieudane logowanie do panelu"),
+    "admin_login_blocked": N_("Zablokowanie logowania do panelu po serii prób"),
+    "api_ip_blocked": N_("Zablokowanie adresu IP po nieudanych próbach urządzeń"),
+    "enroll_ip_blocked": N_("Zablokowanie adresu IP po próbach zgadnięcia kodu aktywacyjnego"),
+    "device_enrolled": N_("Dodanie nowego urządzenia"),
+    "device_revoked": N_("Odcięcie urządzenia"),
+    "user_created": N_("Utworzenie użytkownika"),
+    "user_disabled": N_("Zablokowanie konta"),
+    "devices_revoked_all": N_("Odcięcie wszystkich urządzeń (tryb awaryjny)"),
+    "disk_low": N_("Mało miejsca na dysku"),
+    "backup_failed": N_("Nieudana kopia zapasowa serwera"),
+    "update_available": N_("Dostępna nowa wersja serwera"),
+    "update_finished": N_("Zakończenie aktualizacji serwera (sukces lub błąd)"),
+    "vault_password_reset_by_admin": N_("Reset hasła głównego użytkownika przez administratora"),
+    "vault_reset_failed": N_("Nieudany reset hasła (błędne hasło działu IT)"),
+    "user_offboarded": N_("Odejście pracownika (blokada konta i lista haseł do zmiany)"),
+    "share_opened": N_("Otwarcie bezpiecznego linku do hasła"),
+    "share_burned": N_("Zablokowanie bezpiecznego linku po błędnych hasłach"),
 }
 
 

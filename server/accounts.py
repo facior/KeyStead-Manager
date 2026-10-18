@@ -22,6 +22,8 @@ import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
+from server.i18n import N_, _
+
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,31}$")
 _ENROLL_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # bez mylących znaków 0/O, 1/I/L
 _hasher = PasswordHasher()
@@ -183,11 +185,11 @@ class UserStore:
     def create(self, username: str, display_name: str = "", created_by: str = "") -> Dict[str, Any]:
         username = username.strip().lower()
         if not USERNAME_RE.match(username):
-            raise ValueError("Login: 2-32 znaki, małe litery, cyfry oraz . _ - (bez spacji i polskich znaków).")
+            raise ValueError(_("Login: 2-32 znaki, małe litery, cyfry oraz . _ - (bez spacji i polskich znaków)."))
         with self.file.lock:
             data = self.file.load()
             if any(u["username"] == username for u in data["users"]):
-                raise ValueError(f"Użytkownik „{username}” już istnieje.")
+                raise ValueError(_("Użytkownik „{username}” już istnieje.", username=username))
             user = {
                 "user_id": username,  # identyfikator katalogu danych = login (zweryfikowany wyżej)
                 "username": username,
@@ -249,7 +251,7 @@ class UserStore:
     def update_profile(self, user_id: str, display_name: str, email: str) -> bool:
         email = email.strip()
         if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-            raise ValueError("Nieprawidłowy adres e-mail.")
+            raise ValueError(_("Nieprawidłowy adres e-mail."))
         return self._modify(user_id, display_name=display_name.strip() or user_id, email=email)
 
     # --- 2FA użytkownika (wymagane przy dodawaniu urządzeń, jeśli włączy to polityka)
@@ -310,15 +312,15 @@ class AdminStore:
     def create(self, username: str, password: str, totp_secret: str, role: str = "admin", created_by: str = "") -> None:
         username = username.strip().lower()
         if not USERNAME_RE.match(username):
-            raise ValueError("Nieprawidłowy login administratora.")
+            raise ValueError(_("Nieprawidłowy login administratora."))
         if len(password) < 12:
-            raise ValueError("Hasło administratora musi mieć co najmniej 12 znaków.")
+            raise ValueError(_("Hasło administratora musi mieć co najmniej 12 znaków."))
         if role not in ROLES:
-            raise ValueError("Nieznana rola.")
+            raise ValueError(_("Nieznana rola."))
         with self.file.lock:
             data = self.file.load()
             if any(a["username"] == username for a in data["admins"]):
-                raise ValueError("Taki administrator już istnieje.")
+                raise ValueError(_("Taki administrator już istnieje."))
             data["admins"].append({
                 "username": username,
                 "password_hash": _hasher.hash(password),
@@ -343,14 +345,14 @@ class AdminStore:
             data = self.file.load()
             remaining = [a for a in data["admins"] if a["username"] != username]
             if not any(a.get("role", "admin") == "admin" for a in remaining):
-                raise ValueError("Nie można usunąć ostatniego administratora z pełnymi uprawnieniami.")
+                raise ValueError(_("Nie można usunąć ostatniego administratora z pełnymi uprawnieniami."))
             data["admins"] = remaining
             self.file.save(data)
 
     # --- zaproszenia kolejnych administratorów (jednorazowy link z przypisaną rolą)
     def create_invite(self, role: str, created_by: str, ttl_hours: int = 48) -> str:
         if role not in ROLES:
-            raise ValueError("Nieznana rola.")
+            raise ValueError(_("Nieznana rola."))
         token = secrets.token_urlsafe(24)
         with self.file.lock:
             data = self.file.load()
@@ -401,7 +403,7 @@ class AdminStore:
 
     def change_password(self, username: str, new_password: str) -> None:
         if len(new_password) < 12:
-            raise ValueError("Hasło administratora musi mieć co najmniej 12 znaków.")
+            raise ValueError(_("Hasło administratora musi mieć co najmniej 12 znaków."))
         with self.file.lock:
             data = self.file.load()
             for a in data["admins"]:
@@ -409,7 +411,7 @@ class AdminStore:
                     a["password_hash"] = _hasher.hash(new_password)
                     self.file.save(data)
                     return
-        raise ValueError("Nie znaleziono administratora.")
+        raise ValueError(_("Nie znaleziono administratora."))
 
     def reset_all(self) -> None:
         """Awaryjne usunięcie kont administratorów (tylko z terminala serwera)."""
@@ -420,7 +422,7 @@ class AdminStore:
 _DUMMY_HASH = _hasher.hash(secrets.token_hex(16))
 
 # admin – pełne uprawnienia; helpdesk – podgląd użytkowników i generowanie kodów aktywacyjnych
-ROLES = {"admin": "Administrator", "helpdesk": "Pomoc techniczna"}
+ROLES = {"admin": N_("Administrator"), "helpdesk": N_("Pomoc techniczna")}
 
 
 # --------------------------------------------------------------------- kody aktywacyjne
@@ -435,7 +437,7 @@ class EnrollmentStore:
         self.file = JsonFile(os.path.join(data_dir, "enrollments.json"), {"codes": []})
 
     def create(self, user_id: str, ttl_hours: int, created_by: str) -> Tuple[str, Dict[str, Any]]:
-        raw = "".join(secrets.choice(_ENROLL_ALPHABET) for _ in range(12))  # ~58 bitów
+        raw = "".join(secrets.choice(_ENROLL_ALPHABET) for _unused in range(12))  # ~58 bitów
         code = "-".join(raw[i:i + 4] for i in range(0, 12, 4))
         record = {
             "code_sha256": hashlib.sha256(raw.encode()).hexdigest(),
@@ -482,7 +484,7 @@ class EnrollmentStore:
                     burned = c["totp_failures"] >= max_failures
                     if burned:
                         c["used_at"] = _iso(_now())
-                        c["used_by_device"] = "(unieważniony – za dużo błędnych kodów 2FA)"
+                        c["used_by_device"] = N_("(unieważniony – za dużo błędnych kodów 2FA)")  # zapisywane: tłumaczyć przy wyświetlaniu
                     self.file.save(data)
                     return burned
         return False
@@ -504,7 +506,7 @@ class EnrollmentStore:
             for c in data["codes"]:
                 if not c["used_at"]:
                     c["used_at"] = _iso(_now())
-                    c["used_by_device"] = "(unieważniony – tryb awaryjny)"
+                    c["used_by_device"] = N_("(unieważniony – tryb awaryjny)")
                     count += 1
             self.file.save(data)
             return count
@@ -521,7 +523,7 @@ class EnrollmentStore:
             for c in data["codes"]:
                 if c["user_id"] == user_id and not c["used_at"]:
                     c["used_at"] = _iso(_now())
-                    c["used_by_device"] = "(unieważniony)"
+                    c["used_by_device"] = N_("(unieważniony)")
                     count += 1
             self.file.save(data)
             return count

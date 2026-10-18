@@ -2,59 +2,58 @@
 {% block title %}{{ user.display_name }}{% endblock %}
 {% block nav_users %}active{% endblock %}
 {% block content %}
-<p><a href="/admin">← Użytkownicy</a></p>
+<p><a href="/admin">{{ _("← Użytkownicy") }}</a></p>
 <h1>{{ user.display_name }}
-  {% if user.disabled %}<span class="badge off">zablokowane</span>{% else %}<span class="badge ok">aktywne</span>{% endif %}
+  {% if user.disabled %}<span class="badge off">{{ _("zablokowane") }}</span>{% else %}<span class="badge ok">{{ _("aktywne") }}</span>{% endif %}
   {% if has_2fa %}<span class="badge ok">2FA</span>{% endif %}</h1>
-<p class="sub mono">{{ user.username }}{% if user.email %} · {{ user.email }}{% endif %} · utworzono {{ user.created_at|dt }}{% if user.created_by %} przez {{ user.created_by }}{% endif %}</p>
+<p class="sub mono">{{ user.username }}{% if user.email %} · {{ user.email }}{% endif %} · {{ _("utworzono {date}", date=user.created_at|dt) }}{% if user.created_by %} {{ _("przez {name}", name=user.created_by) }}{% endif %}</p>
 
 <div class="card">
-  <h2>📱 Dodaj urządzenie</h2>
-  <p class="muted" style="margin-top:0">Wygeneruj jednorazowy kod i przekaż go użytkownikowi. Użytkownik wpisuje go w aplikacji
-    (ekran logowania → zakładka <b>🌐 Serwer</b>). Kod jest ważny przez ograniczony czas i działa tylko raz.
-    {% if policy.max_devices_per_user %}Limit urządzeń na konto: {{ policy.max_devices_per_user }}.{% endif %}
-    {% if policy.require_user_2fa %}Dodanie urządzenia wymaga kodu 2FA użytkownika{% if not has_2fa %} (skonfiguruje go przy pierwszym urządzeniu){% endif %}.{% endif %}</p>
+  <h2>{{ _("📱 Dodaj urządzenie") }}</h2>
+  <p class="muted" style="margin-top:0">{{ _h("Wygeneruj jednorazowy kod i przekaż go użytkownikowi. Użytkownik wpisuje go w aplikacji (ekran logowania → zakładka <b>🌐 Serwer</b>). Kod jest ważny przez ograniczony czas i działa tylko raz.") }}
+    {% if policy.max_devices_per_user %}{{ _("Limit urządzeń na konto: {n}.", n=policy.max_devices_per_user) }}{% endif %}
+    {% if policy.require_user_2fa %}{% if not has_2fa %}{{ _("Dodanie urządzenia wymaga kodu 2FA użytkownika (skonfiguruje go przy pierwszym urządzeniu).") }}{% else %}{{ _("Dodanie urządzenia wymaga kodu 2FA użytkownika.") }}{% endif %}{% endif %}</p>
   <div class="row">
     <form method="post" action="/admin/users/{{ user.user_id }}/code" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" {% if user.disabled %}disabled{% endif %}>Wygeneruj kod aktywacyjny</button>
+      <button type="submit" {% if user.disabled %}disabled{% endif %}>{{ _("Wygeneruj kod aktywacyjny") }}</button>
     </form>
     <form method="post" action="/admin/users/{{ user.user_id }}/code/email" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit" class="secondary" {% if user.disabled or not user.email or not email_ready %}disabled{% endif %}
-        title="{% if not user.email %}Brak adresu e-mail użytkownika{% elif not email_ready %}Skonfiguruj SMTP w Ustawieniach{% endif %}">✉️ Wyślij nowy kod e-mailem</button>
+        title="{% if not user.email %}{{ _("Brak adresu e-mail użytkownika") }}{% elif not email_ready %}{{ _("Skonfiguruj SMTP w Ustawieniach") }}{% endif %}">{{ _("✉️ Wyślij nowy kod e-mailem") }}</button>
     </form>
     {% if codes %}
     <form method="post" action="/admin/users/{{ user.user_id }}/codes/revoke" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="secondary">Unieważnij niewykorzystane kody ({{ codes|length }})</button>
+      <button type="submit" class="secondary">{{ _("Unieważnij niewykorzystane kody ({n})", n=codes|length) }}</button>
     </form>
     {% endif %}
   </div>
   {% if codes %}
-  <p class="muted" style="margin-bottom:0">Aktywne kody: {% for c in codes %}<span class="mono">…{{ c.hint }}</span> (do {{ c.expires_at|dt }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+  <p class="muted" style="margin-bottom:0">{{ _("Aktywne kody:") }} {% for c in codes %}<span class="mono">…{{ c.hint }}</span> {{ _("(do {date})", date=c.expires_at|dt) }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
   {% endif %}
 </div>
 
 <div class="card">
-  <h2>💻 Urządzenia</h2>
+  <h2>{{ _("💻 Urządzenia") }}</h2>
   {% if devices %}
   <div class="table-wrap">
   <table class="stack">
-    <thead><tr><th>Nazwa</th><th>Status</th><th>Aplikacja</th><th class="hide-sm">Dodano</th><th>Ostatnio widziane</th><th></th></tr></thead>
+    <thead><tr><th>{{ _("Nazwa") }}</th><th>{{ _("Status") }}</th><th>{{ _("Aplikacja") }}</th><th class="hide-sm">{{ _("Dodano") }}</th><th>{{ _("Ostatnio widziane") }}</th><th></th></tr></thead>
     <tbody>
     {% for d in devices %}
       <tr>
         <td><b>{{ d.name }}</b><br><span class="muted mono">{{ d.device_id }}</span></td>
-        <td data-label="Status">{% if d.revoked %}<span class="badge off">odcięte</span>{% else %}<span class="badge ok">aktywne</span>{% endif %}</td>
-        <td data-label="Aplikacja">{% if d.app_version %}<span class="mono">{{ d.app_version }}</span>{% set av = d.app_version.split('.') %}{% set sv = server_version.split('.') %}{% set al = av[0]|int * 1000 + av[1]|int %}{% set sl = sv[0]|int * 1000 + sv[1]|int %}{% if al < sl %} <span class="badge off" title="Starsza linia niż serwer {{ server_version }}">do aktualizacji</span>{% elif al > sl %} <span class="badge" title="Serwer {{ server_version }} wymaga aktualizacji">nowsza niż serwer</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td class="hide-sm" data-label="Dodano">{{ d.created_at|dt }}</td>
-        <td data-label="Ostatnio widziane">{{ d.last_seen|dt }}</td>
+        <td data-label="{{ _("Status") }}">{% if d.revoked %}<span class="badge off">{{ _("odcięte") }}</span>{% else %}<span class="badge ok">{{ _("aktywne") }}</span>{% endif %}</td>
+        <td data-label="{{ _("Aplikacja") }}">{% if d.app_version %}<span class="mono">{{ d.app_version }}</span>{% set av = d.app_version.split('.') %}{% set sv = server_version.split('.') %}{% set al = av[0]|int * 1000 + av[1]|int %}{% set sl = sv[0]|int * 1000 + sv[1]|int %}{% if al < sl %} <span class="badge off" title="{{ _("Starsza linia niż serwer {version}", version=server_version) }}">{{ _("do aktualizacji") }}</span>{% elif al > sl %} <span class="badge" title="{{ _("Serwer {version} wymaga aktualizacji", version=server_version) }}">{{ _("nowsza niż serwer") }}</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="hide-sm" data-label="{{ _("Dodano") }}">{{ d.created_at|dt }}</td>
+        <td data-label="{{ _("Ostatnio widziane") }}">{{ d.last_seen|dt }}</td>
         <td style="text-align:right" data-label="">
           {% if not d.revoked and is_admin %}
           <form method="post" action="/admin/devices/{{ d.device_id }}/revoke" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit" class="secondary small">Odetnij dostęp</button>
+            <button type="submit" class="secondary small">{{ _("Odetnij dostęp") }}</button>
           </form>
           {% endif %}
         </td>
@@ -64,39 +63,39 @@
   </table>
   </div>
   {% else %}
-  <p class="muted" style="margin:0">Brak urządzeń – wygeneruj kod aktywacyjny powyżej.</p>
+  <p class="muted" style="margin:0">{{ _("Brak urządzeń – wygeneruj kod aktywacyjny powyżej.") }}</p>
   {% endif %}
 </div>
 
 <div class="card">
-  <h2>🛡️ Wynik bezpieczeństwa</h2>
+  <h2>{{ _("🛡️ Wynik bezpieczeństwa") }}</h2>
   {% if report %}
   <p style="margin-top:0"><span class="score {{ 'good' if report.score >= 80 else ('mid' if report.score >= 50 else 'bad') }}">{{ report.score }}/100</span>
-    <span class="muted"> · {{ report.total }} wpisów · raport z {{ report.received_at|dt }} ({{ report.device }})</span></p>
-  <p class="muted" style="margin:0">Wycieki: <b>{{ report.breached }}</b>{% if not report.hibp_checked %} (nie sprawdzono){% endif %} ·
-    powtórzone: <b>{{ report.reused }}</b> · słabe: <b>{{ report.weak }}</b> · bez 2FA: <b>{{ report.missing_totp }}</b> · stare: <b>{{ report.stale }}</b></p>
+    <span class="muted"> · {{ _n(report.total, "{n} wpis", "{n} wpisy", "{n} wpisów") }} · {{ _("raport z {date} ({device})", date=report.received_at|dt, device=report.device) }}</span></p>
+  <p class="muted" style="margin:0">{{ _h("Wycieki: <b>{n}</b>", n=report.breached) }}{% if not report.hibp_checked %} {{ _("(nie sprawdzono)") }}{% endif %} ·
+    {{ _h("powtórzone: <b>{n}</b>", n=report.reused) }} · {{ _h("słabe: <b>{n}</b>", n=report.weak) }} · {{ _h("bez 2FA: <b>{n}</b>", n=report.missing_totp) }} · {{ _h("stare: <b>{n}</b>", n=report.stale) }}</p>
   {% else %}
-  <p class="muted" style="margin:0">Brak raportu – aplikacja użytkownika prześle go po synchronizacji (jeśli raporty są włączone w politykach).</p>
+  <p class="muted" style="margin:0">{{ _("Brak raportu – aplikacja użytkownika prześle go po synchronizacji (jeśli raporty są włączone w politykach).") }}</p>
   {% endif %}
 </div>
 
 <div class="card">
-  <h2>🔐 Sejf i historia wersji</h2>
+  <h2>{{ _("🔐 Sejf i historia wersji") }}</h2>
   {% if meta %}
-  <p style="margin-top:0">Bieżąca wersja <b>v{{ meta.version }}</b> · {{ meta.size|size }} · zmieniono {{ meta.updated_at|dt }} („{{ meta.updated_by }}”).</p>
+  <p style="margin-top:0">{{ _h("Bieżąca wersja <b>v{version}</b> · {size} · zmieniono {date} („{by}”).", version=meta.version, size=meta.size|size, date=meta.updated_at|dt, by=meta.updated_by) }}</p>
   <div class="table-wrap">
   <table class="stack">
-    <thead><tr><th>Wersja</th><th>Zapisano</th><th class="hide-sm">Urządzenie</th><th class="hide-sm">Rozmiar</th><th></th></tr></thead>
+    <thead><tr><th>{{ _("Wersja") }}</th><th>{{ _("Zapisano") }}</th><th class="hide-sm">{{ _("Urządzenie") }}</th><th class="hide-sm">{{ _("Rozmiar") }}</th><th></th></tr></thead>
     <tbody>
     {% for h in history %}
       <tr>
-        <td class="mono">v{{ h.version }}</td><td data-label="Zapisano">{{ h.updated_at|dt }}</td><td class="hide-sm" data-label="Urządzenie">{{ h.updated_by }}</td><td class="hide-sm" data-label="Rozmiar">{{ h.size|size }}</td>
+        <td class="mono">v{{ h.version }}</td><td data-label="{{ _("Zapisano") }}">{{ h.updated_at|dt }}</td><td class="hide-sm" data-label="{{ _("Urządzenie") }}">{{ h.updated_by }}</td><td class="hide-sm" data-label="{{ _("Rozmiar") }}">{{ h.size|size }}</td>
         <td style="text-align:right" data-label="">
-          {% if h.version == meta.version %}<span class="muted">bieżąca</span>
+          {% if h.version == meta.version %}<span class="muted">{{ _("bieżąca") }}</span>
           {% elif is_admin %}
           <form method="post" action="/admin/users/{{ user.user_id }}/restore/{{ h.version }}" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit" class="secondary small">Przywróć</button>
+            <button type="submit" class="secondary small">{{ _("Przywróć") }}</button>
           </form>
           {% endif %}
         </td>
@@ -105,61 +104,58 @@
     </tbody>
   </table>
   </div>
-  <p class="muted" style="margin-bottom:0">Przywrócenie zapisuje wybraną wersję jako nową – nic nie jest usuwane. Zawartość jest zaszyfrowana hasłem głównym użytkownika i nie da się jej odczytać na serwerze.
-    Aplikacja użytkownika potraktuje starszą zawartość jako podejrzaną i poprosi o potwierdzenie („Pobierz wersję z serwera” w panelu synchronizacji).</p>
-  {% if attachments_used.count %}<p class="muted" style="margin-bottom:0">📎 Załączniki: {{ attachments_used.count }} · {{ attachments_used.bytes|size }} (zaszyfrowane)</p>{% endif %}
+  <p class="muted" style="margin-bottom:0">{{ _("Przywrócenie zapisuje wybraną wersję jako nową – nic nie jest usuwane. Zawartość jest zaszyfrowana hasłem głównym użytkownika i nie da się jej odczytać na serwerze.") }}
+    {{ _("Aplikacja użytkownika potraktuje starszą zawartość jako podejrzaną i poprosi o potwierdzenie („Pobierz wersję z serwera” w panelu synchronizacji).") }}</p>
+  {% if attachments_used.count %}<p class="muted" style="margin-bottom:0">{{ _("📎 Załączniki: {count} · {size} (zaszyfrowane)", count=attachments_used.count, size=attachments_used.bytes|size) }}</p>{% endif %}
   {% else %}
-  <p class="muted" style="margin:0">Użytkownik nie wysłał jeszcze sejfu.</p>
+  <p class="muted" style="margin:0">{{ _("Użytkownik nie wysłał jeszcze sejfu.") }}</p>
   {% endif %}
 </div>
 
 {% if is_admin and meta and (recovery_enabled or escrow_key_id) %}
 <div class="card" id="odzyskiwanie">
-  <h2>🔐 Reset hasła głównego</h2>
+  <h2>{{ _("🔐 Reset hasła głównego") }}</h2>
   {% set rs = recovery_status %}
   {% if rs and rs.org_key_id %}
     {% if escrow_key_id and rs.org_key_id != escrow_key_id %}
-    <p class="flash error" style="margin-top:0">⚠️ Sejf jest zabezpieczony innym kluczem firmy (<span class="mono">{{ rs.org_key_id }}</span>) niż zapisany na serwerze
-      (<span class="mono">{{ escrow_key_id }}</span>). Aplikacja użytkownika przejdzie na nowy klucz po najbliższym odblokowaniu sejfu.</p>
+    <p class="flash error" style="margin-top:0">{{ _h('⚠️ Sejf jest zabezpieczony innym kluczem firmy (<span class="mono">{vault_key}</span>) niż zapisany na serwerze (<span class="mono">{server_key}</span>). Aplikacja użytkownika przejdzie na nowy klucz po najbliższym odblokowaniu sejfu.', vault_key=rs.org_key_id, server_key=escrow_key_id) }}</p>
     {% else %}
-    <p class="muted" style="margin-top:0">✅ Sejf zawiera klucz firmy (<span class="mono">{{ rs.org_key_id }}</span>) – hasło można zresetować.</p>
+    <p class="muted" style="margin-top:0">{{ _h('✅ Sejf zawiera klucz firmy (<span class="mono">{key}</span>) – hasło można zresetować.', key=rs.org_key_id) }}</p>
     {% endif %}
   {% else %}
-  <p class="flash error" style="margin-top:0">⚠️ Sejf nie ma jeszcze klucza firmy, więc nie da się zresetować hasła.
-    Aplikacja (KeyStead Manager 1.2 lub nowszy) doda go sama, gdy użytkownik odblokuje sejf przy włączonym odzyskiwaniu dostępu.</p>
+  <p class="flash error" style="margin-top:0">{{ _("⚠️ Sejf nie ma jeszcze klucza firmy, więc nie da się zresetować hasła.") }}
+    {{ _("Aplikacja (KeyStead Manager 1.2 lub nowszy) doda go sama, gdy użytkownik odblokuje sejf przy włączonym odzyskiwaniu dostępu.") }}</p>
   {% endif %}
 
   {% if escrow_key_id %}
-  <p class="muted">Użytkownik zapomniał hasła? Podaj hasło działu IT – użytkownik dostanie hasło tymczasowe, a aplikacja przy logowaniu
-    wymusi ustawienie własnego. Zawartość sejfu się nie zmienia.</p>
+  <p class="muted">{{ _("Użytkownik zapomniał hasła? Podaj hasło działu IT – użytkownik dostanie hasło tymczasowe, a aplikacja przy logowaniu wymusi ustawienie własnego. Zawartość sejfu się nie zmienia.") }}</p>
   <form method="post" action="/admin/users/{{ user.user_id }}/reset-password" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="field"><label for="itp">Hasło działu IT</label>
+    <div class="field"><label for="itp">{{ _("Hasło działu IT") }}</label>
       <input id="itp" name="it_password" type="password" required autocomplete="off"></div>
-    <div class="field"><label for="tmp">Hasło tymczasowe dla użytkownika (puste = wygeneruj)</label>
-      <input id="tmp" name="temp_password" minlength="10" autocomplete="off" placeholder="min. 10 znaków"></div>
-    <button type="submit" class="danger" {% if not (rs and rs.org_key_id) %}disabled{% endif %}>🔑 Resetuj hasło główne</button>
+    <div class="field"><label for="tmp">{{ _("Hasło tymczasowe dla użytkownika (puste = wygeneruj)") }}</label>
+      <input id="tmp" name="temp_password" minlength="10" autocomplete="off" placeholder="{{ _("min. 10 znaków") }}"></div>
+    <button type="submit" class="danger" {% if not (rs and rs.org_key_id) %}disabled{% endif %}>{{ _("🔑 Resetuj hasło główne") }}</button>
   </form>
   {% else %}
-  <p class="muted">Aby resetować hasła jednym formularzem, zapisz klucz firmy na serwerze: <a href="/admin/settings#odzyskiwanie">Ustawienia → Odzyskiwanie dostępu</a>.</p>
+  <p class="muted">{{ _h('Aby resetować hasła jednym formularzem, zapisz klucz firmy na serwerze: <a href="/admin/settings#odzyskiwanie">Ustawienia → Odzyskiwanie dostępu</a>.') }}</p>
   {% endif %}
 
   {% if recovery_enabled %}
-  <details style="margin-top:12px"><summary class="muted">Metoda z plikiem klucza (bez klucza na serwerze)</summary>
+  <details style="margin-top:12px"><summary class="muted">{{ _("Metoda z plikiem klucza (bez klucza na serwerze)") }}</summary>
   <ol class="steps" style="margin-bottom:12px">
-    <li>Pobierz pakiet odzyskiwania (zaszyfrowany sejf – serwer nie może go odczytać).</li>
-    <li>W aplikacji KeyStead Manager: Ustawienia → Odzyskiwanie dostępu → Narzędzia administratora → „Odzyskaj dostęp użytkownika”
-      (potrzebny plik klucza firmy i jego hasło). Aplikacja ustawi hasło tymczasowe.</li>
-    <li>Wgraj tutaj plik wyniku i przekaż użytkownikowi hasło tymczasowe – przy odblokowaniu musi je od razu zmienić.</li>
+    <li>{{ _("Pobierz pakiet odzyskiwania (zaszyfrowany sejf – serwer nie może go odczytać).") }}</li>
+    <li>{{ _("W aplikacji KeyStead Manager: Ustawienia → Odzyskiwanie dostępu → Narzędzia administratora → „Odzyskaj dostęp użytkownika” (potrzebny plik klucza firmy i jego hasło). Aplikacja ustawi hasło tymczasowe.") }}</li>
+    <li>{{ _("Wgraj tutaj plik wyniku i przekaż użytkownikowi hasło tymczasowe – przy odblokowaniu musi je od razu zmienić.") }}</li>
   </ol>
   <div class="row">
     <form method="get" action="/admin/users/{{ user.user_id }}/recovery-package" class="inline">
-      <button type="submit" class="secondary">⬇️ Pobierz pakiet odzyskiwania</button>
+      <button type="submit" class="secondary">{{ _("⬇️ Pobierz pakiet odzyskiwania") }}</button>
     </form>
     <form method="post" action="/admin/users/{{ user.user_id }}/recovery-result" enctype="multipart/form-data" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="file" name="result" accept=".ksreset" required>
-      <button type="submit">Wgraj wynik odzyskiwania</button>
+      <button type="submit">{{ _("Wgraj wynik odzyskiwania") }}</button>
     </form>
   </div>
   </details>
@@ -169,47 +165,46 @@
 
 {% if is_admin %}
 <div class="card">
-  <h2>✏️ Dane konta</h2>
+  <h2>{{ _("✏️ Dane konta") }}</h2>
   <form method="post" action="/admin/users/{{ user.user_id }}/profile" class="row" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="field"><label for="dn">Imię i nazwisko / opis</label><input id="dn" name="display_name" value="{{ user.display_name }}"></div>
-    <div class="field"><label for="em">E-mail</label><input id="em" name="email" type="email" value="{{ user.email or '' }}"></div>
-    <button type="submit" class="secondary">Zapisz</button>
+    <div class="field"><label for="dn">{{ _("Imię i nazwisko / opis") }}</label><input id="dn" name="display_name" value="{{ user.display_name }}"></div>
+    <div class="field"><label for="em">{{ _("E-mail") }}</label><input id="em" name="email" type="email" value="{{ user.email or '' }}"></div>
+    <button type="submit" class="secondary">{{ _("Zapisz") }}</button>
   </form>
   {% if has_2fa %}
   <form method="post" action="/admin/users/{{ user.user_id }}/2fa/reset" style="margin-top:12px">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit" class="secondary">Zresetuj 2FA użytkownika (zgubiony telefon)</button>
+    <button type="submit" class="secondary">{{ _("Zresetuj 2FA użytkownika (zgubiony telefon)") }}</button>
   </form>
   {% endif %}
 </div>
 
 {% if is_admin %}
 <div class="card" id="odejscie">
-  <h2>👋 Odejście pracownika</h2>
+  <h2>{{ _("👋 Odejście pracownika") }}</h2>
   {% if offboard %}
     {% set pr = offboard_progress %}
-    <p class="muted" style="margin-top:0">Rozpoczęte {{ offboard.started_at|dt }} przez {{ offboard.by }}. Konto zablokowane, odcięto urządzeń: {{ offboard.devices_revoked }}.
-      {% if offboard.successor %}Przekazano {{ offboard.transferred }} wpisów do sejfu: <b>{{ offboard.successor_name or offboard.successor }}</b>
-      (kategoria „Przekazane: {{ user.display_name or user.username }}”).{% endif %}</p>
+    <p class="muted" style="margin-top:0">{{ _("Rozpoczęte {date} przez {by}. Konto zablokowane, odcięto urządzeń: {n}.", date=offboard.started_at|dt, by=offboard.by, n=offboard.devices_revoked) }}
+      {% if offboard.successor %}{{ _h("Przekazano {n} wpisów do sejfu: <b>{successor}</b> (kategoria „Przekazane: {name}”).", n=offboard.transferred, successor=offboard.successor_name or offboard.successor, name=user.display_name or user.username) }}{% endif %}</p>
     {% if offboard.note %}<p class="flash error">{{ offboard.note }}</p>{% endif %}
-    <p style="margin:6px 0">Hasła do zmiany: <b>{{ pr.done }}</b> zmienione · <b>{{ pr.skip }}</b> pominięte · <b>{{ pr.todo }}</b> zostało (z {{ pr.total }})</p>
+    <p style="margin:6px 0">{{ _h("Hasła do zmiany: <b>{done}</b> zmienione · <b>{skip}</b> pominięte · <b>{todo}</b> zostało (z {total})", done=pr.done, skip=pr.skip, todo=pr.todo, total=pr.total) }}</p>
     {% if pr.total %}<div class="meter" style="margin-bottom:12px"><span style="width:{{ ((pr.done + pr.skip) * 100 / pr.total)|round|int }}%"></span></div>{% endif %}
-    <p class="help">Pracownik znał hasła do tych kont – zmień je (lub wyłącz konto w danym systemie) i oznacz pozycję. Lista zawiera tylko nazwę, stronę i login – nigdy hasła.</p>
+    <p class="help">{{ _("Pracownik znał hasła do tych kont – zmień je (lub wyłącz konto w danym systemie) i oznacz pozycję. Lista zawiera tylko nazwę, stronę i login – nigdy hasła.") }}</p>
     {% if offboard['items'] %}
     <div class="table-wrap">
     <table class="stack">
-      <thead><tr><th>Konto</th><th>Login</th><th>Kategoria</th><th>Stan</th><th></th></tr></thead>
+      <thead><tr><th>{{ _("Konto") }}</th><th>{{ _("Login") }}</th><th>{{ _("Kategoria") }}</th><th>{{ _("Stan") }}</th><th></th></tr></thead>
       <tbody>
       {% for it in offboard['items'] %}
         <tr>
           <td><b>{{ it.title }}</b>{% if it.url %}<br><span class="muted mono" style="word-break:break-all">{{ it.url }}</span>{% endif %}</td>
-          <td class="mono" data-label="Login">{{ it.username or '—' }}</td>
-          <td data-label="Kategoria">{{ it.category or '—' }}</td>
-          <td data-label="Stan">{% if it.status == 'done' %}<span class="badge ok">zmienione</span>{% elif it.status == 'skip' %}<span class="badge">pominięte</span>{% else %}<span class="badge off">do zmiany</span>{% endif %}
+          <td class="mono" data-label="{{ _("Login") }}">{{ it.username or '—' }}</td>
+          <td data-label="{{ _("Kategoria") }}">{{ it.category or '—' }}</td>
+          <td data-label="{{ _("Stan") }}">{% if it.status == 'done' %}<span class="badge ok">{{ _("zmienione") }}</span>{% elif it.status == 'skip' %}<span class="badge">{{ _("pominięte") }}</span>{% else %}<span class="badge off">{{ _("do zmiany") }}</span>{% endif %}
             {% if it.by %}<div class="help">{{ it.by }} · {{ it.at|dt }}</div>{% endif %}</td>
           <td data-label="" style="text-align:right;white-space:nowrap">
-            {% for st, label in [('done', 'Zmienione'), ('skip', 'Pomiń'), ('todo', 'Cofnij')] if st != it.status %}
+            {% for st, label in [('done', _("Zmienione")), ('skip', _("Pomiń")), ('todo', _("Cofnij"))] if st != it.status %}
             <form method="post" action="/admin/users/{{ user.user_id }}/offboarding/item/{{ it.id }}" class="inline">
               <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="{{ st }}">
               <button type="submit" class="{{ '' if st == 'done' else 'secondary' }} small">{{ label }}</button>
@@ -224,59 +219,57 @@
     {% endif %}
     <form method="post" action="/admin/users/{{ user.user_id }}/offboarding/add" class="row" style="margin-top:12px" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="field"><label for="obt">Dodaj konto ręcznie</label><input id="obt" name="title" placeholder="np. Router w biurze, konto bankowe firmy" required></div>
-      <div class="field"><label for="obu">Strona (opcjonalnie)</label><input id="obu" name="url" placeholder="https://..."></div>
-      <div class="field"><label for="obl">Login (opcjonalnie)</label><input id="obl" name="username"></div>
-      <button type="submit" class="secondary">Dodaj</button>
+      <div class="field"><label for="obt">{{ _("Dodaj konto ręcznie") }}</label><input id="obt" name="title" placeholder="{{ _("np. Router w biurze, konto bankowe firmy") }}" required></div>
+      <div class="field"><label for="obu">{{ _("Strona (opcjonalnie)") }}</label><input id="obu" name="url" placeholder="https://..."></div>
+      <div class="field"><label for="obl">{{ _("Login (opcjonalnie)") }}</label><input id="obl" name="username"></div>
+      <button type="submit" class="secondary">{{ _("Dodaj") }}</button>
     </form>
     <form method="post" action="/admin/users/{{ user.user_id }}/offboarding/finish" style="margin-top:14px">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit">✅ Zakończ odejście{% if pr.todo %} (zostało {{ pr.todo }} do zmiany){% endif %}</button>
-      <p class="help">Po zakończeniu lista kont jest usuwana z serwera – w dzienniku zostaje tylko podsumowanie.</p>
+      <button type="submit">{% if pr.todo %}{{ _("✅ Zakończ odejście (zostało {n} do zmiany)", n=pr.todo) }}{% else %}{{ _("✅ Zakończ odejście") }}{% endif %}</button>
+      <p class="help">{{ _("Po zakończeniu lista kont jest usuwana z serwera – w dzienniku zostaje tylko podsumowanie.") }}</p>
     </form>
   {% else %}
-    <p class="muted" style="margin-top:0">Gdy pracownik odchodzi z firmy: konto zostaje zablokowane, wszystkie urządzenia odcięte, a panel tworzy
-      listę kont z jego sejfu (nazwa, strona, login – <b>bez haseł</b>), w których trzeba zmienić hasła. Wpisy można od razu przekazać następcy.</p>
+    <p class="muted" style="margin-top:0">{{ _h("Gdy pracownik odchodzi z firmy: konto zostaje zablokowane, wszystkie urządzenia odcięte, a panel tworzy listę kont z jego sejfu (nazwa, strona, login – <b>bez haseł</b>), w których trzeba zmienić hasła. Wpisy można od razu przekazać następcy.") }}</p>
     <form method="post" action="/admin/users/{{ user.user_id }}/offboard" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="row cols">
         {% if escrow_key_id and meta %}
-        <div class="field"><label for="obp">Hasło działu IT</label><input id="obp" name="it_password" type="password" autocomplete="off">
-          <p class="help">Potrzebne do odczytania listy kont i przekazania wpisów. Puste = lista do uzupełnienia ręcznie.</p></div>
-        <div class="field"><label for="obs">Przekaż wpisy następcy (opcjonalnie)</label>
-          <select id="obs" name="successor"><option value="">— nie przekazuj —</option>
+        <div class="field"><label for="obp">{{ _("Hasło działu IT") }}</label><input id="obp" name="it_password" type="password" autocomplete="off">
+          <p class="help">{{ _("Potrzebne do odczytania listy kont i przekazania wpisów. Puste = lista do uzupełnienia ręcznie.") }}</p></div>
+        <div class="field"><label for="obs">{{ _("Przekaż wpisy następcy (opcjonalnie)") }}</label>
+          <select id="obs" name="successor"><option value="">{{ _("— nie przekazuj —") }}</option>
             {% for s in successors %}<option value="{{ s.user_id }}">{{ s.display_name or s.username }} ({{ s.username }})</option>{% endfor %}
           </select>
-          <p class="help">Wpisy trafią do jego sejfu jako kategoria „Przekazane: {{ user.display_name or user.username }}” (z załącznikami).</p></div>
+          <p class="help">{{ _("Wpisy trafią do jego sejfu jako kategoria „Przekazane: {name}” (z załącznikami).", name=user.display_name or user.username) }}</p></div>
         {% else %}
-        <p class="help" style="grid-column:1/-1">{% if not meta %}Pracownik nie ma sejfu na serwerze.{% else %}Klucz firmy nie jest zapisany na serwerze (Ustawienia → Odzyskiwanie dostępu) –
-          listę kont uzupełnisz ręcznie.{% endif %}</p>
+        <p class="help" style="grid-column:1/-1">{% if not meta %}{{ _("Pracownik nie ma sejfu na serwerze.") }}{% else %}{{ _("Klucz firmy nie jest zapisany na serwerze (Ustawienia → Odzyskiwanie dostępu) – listę kont uzupełnisz ręcznie.") }}{% endif %}</p>
         {% endif %}
-        <div class="field"><label for="obc">Wpisz login <span class="mono">{{ user.username }}</span>, aby potwierdzić</label><input id="obc" name="confirm" required></div>
+        <div class="field"><label for="obc">{{ _h('Wpisz login <span class="mono">{login}</span>, aby potwierdzić', login=user.username) }}</label><input id="obc" name="confirm" required></div>
       </div>
-      <button type="submit" class="danger">👋 Rozpocznij odejście pracownika</button>
+      <button type="submit" class="danger">{{ _("👋 Rozpocznij odejście pracownika") }}</button>
     </form>
   {% endif %}
 </div>
 {% endif %}
 
 <div class="card danger-zone">
-  <h2>⚠️ Strefa zagrożenia</h2>
+  <h2>{{ _("⚠️ Strefa zagrożenia") }}</h2>
   <form method="post" action="/admin/users/{{ user.user_id }}/disable" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if user.disabled %}
-    <button type="submit" class="secondary">Odblokuj konto</button>
+    <button type="submit" class="secondary">{{ _("Odblokuj konto") }}</button>
     {% else %}
-    <button type="submit" class="secondary">Zablokuj konto (wszystkie urządzenia tracą dostęp)</button>
+    <button type="submit" class="secondary">{{ _("Zablokuj konto (wszystkie urządzenia tracą dostęp)") }}</button>
     {% endif %}
   </form>
   <form method="post" action="/admin/users/{{ user.user_id }}/delete" class="row" style="margin-top:14px" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field">
-      <label for="cf">Usuń konto, sejf i całą historię wersji – wpisz login <span class="mono">{{ user.username }}</span>, aby potwierdzić</label>
+      <label for="cf">{{ _h('Usuń konto, sejf i całą historię wersji – wpisz login <span class="mono">{login}</span>, aby potwierdzić', login=user.username) }}</label>
       <input id="cf" name="confirm" required>
     </div>
-    <button type="submit" class="danger">Usuń nieodwracalnie</button>
+    <button type="submit" class="danger">{{ _("Usuń nieodwracalnie") }}</button>
   </form>
 </div>
 {% endif %}

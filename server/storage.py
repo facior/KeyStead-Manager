@@ -16,6 +16,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from server.i18n import _
+
 VAULT_MAGIC = b"SECVAULT"
 DAILY_ANCHOR_DAYS = 30  # tyle dni wstecz zawsze zostaje co najmniej jedna wersja dziennie
 # MAGIC(8) + wersja i parametry KDF(13) + sól(32) + nonce(12) + tag GCM(16)
@@ -60,7 +62,7 @@ def _read_json(path: str) -> Optional[Dict[str, Any]]:
 def validate_vault_blob(blob: bytes) -> None:
     """Weryfikuje tylko format – serwer nie potrafi (i nie powinien) odszyfrować sejfu."""
     if len(blob) < MIN_VAULT_BYTES or not blob.startswith(VAULT_MAGIC):
-        raise InvalidVaultError("Dane nie są zaszyfrowanym plikiem sejfu KeyStead Manager.")
+        raise InvalidVaultError(_("Dane nie są zaszyfrowanym plikiem sejfu KeyStead Manager."))
 
 
 class VaultStore:
@@ -87,7 +89,7 @@ class VaultStore:
 
     def _vault_dir(self, user_id: str) -> str:
         if not _USER_ID_RE.match(user_id):
-            raise ValueError("Nieprawidłowy identyfikator użytkownika.")
+            raise ValueError(_("Nieprawidłowy identyfikator użytkownika."))
         path = os.path.join(self.data_dir, "users", user_id, "vault")
         os.makedirs(os.path.join(path, "versions"), mode=0o700, exist_ok=True)
         return path
@@ -106,7 +108,7 @@ class VaultStore:
             if not meta:
                 return None
             version = meta["version"]
-        blob_path, _ = self._version_paths(user_id, int(version))
+        blob_path, _unused = self._version_paths(user_id, int(version))
         try:
             with open(blob_path, "rb") as f:
                 return f.read()

@@ -14,8 +14,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.accounts import JsonFile
+from server.i18n import N_, _, use_language
 
-STATUSES = {"todo": "do zmiany", "done": "zmienione", "skip": "pominięte"}
+STATUSES = {"todo": N_("do zmiany"), "done": N_("zmienione"), "skip": N_("pominięte")}
 MAX_ITEMS = 5000
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
@@ -37,7 +38,7 @@ def checklist_from_vault(data: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not (entry.get("password") or entry.get("totp_secret")):
             continue  # notatki bez hasła nie wymagają zmiany
         items.append({"id": secrets.token_hex(6), "source": "vault",
-                      "title": _text(entry.get("title"), 200) or "(bez nazwy)", "url": _text(entry.get("url"), 300),
+                      "title": _text(entry.get("title"), 200) or _("(bez nazwy)"), "url": _text(entry.get("url"), 300),
                       "username": _text(entry.get("username"), 200), "category": _text(entry.get("category"), 100),
                       "status": "todo", "by": "", "at": ""})
         if len(items) >= MAX_ITEMS:
@@ -46,12 +47,15 @@ def checklist_from_vault(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     return items
 
 
-def transfer_entries(source: Dict[str, Any], target: Dict[str, Any], from_name: str) -> Tuple[int, List[str]]:
+def transfer_entries(source: Dict[str, Any], target: Dict[str, Any], from_name: str,
+                     language: Optional[str] = None) -> Tuple[int, List[str]]:
     """
     Kopiuje wpisy pracownika do sejfu następcy (kategoria „Przekazane: …”). Zwraca liczbę wpisów
     i identyfikatory załączników do skopiowania między magazynami użytkowników.
+    Nazwa kategorii jest zapisywana w sejfie, więc w języku firmy (`language`), nie w języku panelu.
     """
-    category = f"Przekazane: {from_name}"[:100]
+    with use_language(language):
+        category = _("Przekazane: {name}", name=from_name)[:100]
     target_entries = target.setdefault("entries", [])
     existing_ids = {e.get("id") for e in target_entries if isinstance(e, dict)}
     attachments: List[str] = []
@@ -82,7 +86,7 @@ class OffboardingStore:
 
     def _file(self, user_id: str) -> JsonFile:
         if not _SAFE_ID.match(user_id or ""):
-            raise ValueError("Nieprawidłowy identyfikator użytkownika.")
+            raise ValueError(_("Nieprawidłowy identyfikator użytkownika."))
         if user_id not in self._files:
             os.makedirs(self.dir, mode=0o700, exist_ok=True)
             self._files[user_id] = JsonFile(os.path.join(self.dir, f"{user_id}.json"), {})
@@ -101,7 +105,7 @@ class OffboardingStore:
 
     def update_item(self, user_id: str, item_id: str, status: str, actor: str) -> Optional[Dict[str, Any]]:
         if status not in STATUSES:
-            raise ValueError("Nieprawidłowy stan pozycji.")
+            raise ValueError(_("Nieprawidłowy stan pozycji."))
         f = self._file(user_id)
         with f.lock:
             data = f.load()
@@ -117,9 +121,9 @@ class OffboardingStore:
         with f.lock:
             data = f.load()
             if not data:
-                raise ValueError("Brak procesu odejścia dla tego użytkownika.")
-            item = {"id": secrets.token_hex(6), "source": "manual", "title": _text(title, 200) or "(bez nazwy)",
-                    "url": _text(url, 300), "username": _text(username, 200), "category": "Dodane ręcznie",
+                raise ValueError(_("Brak procesu odejścia dla tego użytkownika."))
+            item = {"id": secrets.token_hex(6), "source": "manual", "title": _text(title, 200) or _("(bez nazwy)"),
+                    "url": _text(url, 300), "username": _text(username, 200), "category": _("Dodane ręcznie"),
                     "status": "todo", "by": "", "at": ""}
             data.setdefault("items", []).append(item)
             f.save(data)

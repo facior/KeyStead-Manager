@@ -60,7 +60,7 @@ class DeviceRegistry:
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
         record = {
             "device_id": uuid.uuid4().hex[:12],
-            "name": name.strip() or "Urządzenie",
+            "name": name.strip() or "Urządzenie",  # i18n: data
             "user_id": user_id,
             "token_sha256": _hash(token),
             "created_at": _now(),

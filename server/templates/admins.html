@@ -1,48 +1,48 @@
 {% extends "base.html" %}
-{% block title %}Administratorzy{% endblock %}
+{% block title %}{{ _("Administratorzy") }}{% endblock %}
 {% block nav_admins %}active{% endblock %}
 {% block content %}
-<h1>Administratorzy panelu</h1>
-<p class="sub">Osoby z dostępem do panelu. Każde konto wymaga hasła i kodu 2FA.</p>
+<h1>{{ _("Administratorzy panelu") }}</h1>
+<p class="sub">{{ _("Osoby z dostępem do panelu. Każde konto wymaga hasła i kodu 2FA.") }}</p>
 
 <div class="card">
-  <h2>Role</h2>
+  <h2>{{ _("Role") }}</h2>
   <dl class="kv">
-    <dt>Administrator</dt><dd>pełne uprawnienia: użytkownicy, urządzenia, polityki, kopie, ustawienia, administratorzy</dd>
-    <dt>Pomoc techniczna</dt><dd>podgląd użytkowników, generowanie i wysyłanie kodów aktywacyjnych – bez blokowania, usuwania i ustawień</dd>
+    <dt>{{ _("Administrator") }}</dt><dd>{{ _("pełne uprawnienia: użytkownicy, urządzenia, polityki, kopie, ustawienia, administratorzy") }}</dd>
+    <dt>{{ _("Pomoc techniczna") }}</dt><dd>{{ _("podgląd użytkowników, generowanie i wysyłanie kodów aktywacyjnych – bez blokowania, usuwania i ustawień") }}</dd>
   </dl>
 </div>
 
 <div class="card">
-  <h2>✉️ Zaproś osobę</h2>
+  <h2>✉️ {{ _("Zaproś osobę") }}</h2>
   <form method="post" action="/admin/admins/invite" class="row">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="field" style="max-width:260px"><label for="r">Rola</label>
+    <div class="field" style="max-width:260px"><label for="r">{{ _("Rola") }}</label>
       <select id="r" name="role">
-        <option value="helpdesk">Pomoc techniczna</option>
-        <option value="admin">Administrator</option>
+        <option value="helpdesk">{{ _("Pomoc techniczna") }}</option>
+        <option value="admin">{{ _("Administrator") }}</option>
       </select></div>
-    <button type="submit">Utwórz link zaproszenia</button>
+    <button type="submit">{{ _("Utwórz link zaproszenia") }}</button>
   </form>
-  <p class="help">Link jest jednorazowy i ważny 48 h. Osoba zapraszana otwiera go z sieci, z której dostępny jest panel.</p>
+  <p class="help">{{ _("Link jest jednorazowy i ważny 48 h. Osoba zapraszana otwiera go z sieci, z której dostępny jest panel.") }}</p>
 </div>
 
 <div class="card">
-  <h2>Konta</h2>
+  <h2>{{ _("Konta") }}</h2>
   <div class="table-wrap">
   <table class="stack">
-    <thead><tr><th>Login</th><th>Rola</th><th class="hide-sm">Utworzono</th><th></th></tr></thead>
+    <thead><tr><th>{{ _("Login") }}</th><th>{{ _("Rola") }}</th><th class="hide-sm">{{ _("Utworzono") }}</th><th></th></tr></thead>
     <tbody>
     {% for a in admins_list %}
       <tr>
-        <td class="mono">{{ a.username }}{% if a.username == session.username %} <span class="badge">to Ty</span>{% endif %}</td>
-        <td data-label="Rola">{{ roles[a.role] }}</td>
-        <td class="hide-sm" data-label="Utworzono">{{ a.created_at|dt }}</td>
+        <td class="mono">{{ a.username }}{% if a.username == session.username %} <span class="badge">{{ _("to Ty") }}</span>{% endif %}</td>
+        <td data-label="{{ _('Rola') }}">{{ _(roles[a.role]) }}</td>
+        <td class="hide-sm" data-label="{{ _('Utworzono') }}">{{ a.created_at|dt }}</td>
         <td style="text-align:right" data-label="">
           {% if a.username != session.username %}
           <form method="post" action="/admin/admins/{{ a.username }}/delete" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button type="submit" class="secondary small">Usuń dostęp</button>
+            <button type="submit" class="secondary small">{{ _("Usuń dostęp") }}</button>
           </form>
           {% endif %}
         </td>

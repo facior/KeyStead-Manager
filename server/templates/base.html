@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="pl">
+<html lang="{{ current_language() }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>{% block title %}Panel administratora{% endblock %} · KeyStead Server</title>
+<title>{% block title %}{{ _("Panel administratora") }}{% endblock %} · KeyStead Server</title>
 {% block head %}{% endblock %}
 <style>
   :root {
@@ -120,6 +120,7 @@
   .auth button { width: 100%; padding: 11px; }
   .danger-zone { border-color: rgba(244,63,94,.4); }
   footer { text-align: center; color: var(--muted); font-size: 12px; padding: 0 16px 24px; }
+  .lang-switch { margin-bottom: 6px; }
   @media (max-width: 640px) { .hide-sm { display: none; } h1 { font-size: 19px; } }
   /* --- telefon / wąskie okno --- */
   @media (max-width: 720px) {
@@ -162,29 +163,29 @@
     <label for="nav-toggle" class="nav-btn" title="Menu" aria-label="Menu">☰</label>
     <div class="menu">
       <nav>
-        <a href="/admin" class="{% block nav_users %}{% endblock %}">Użytkownicy</a>
+        <a href="/admin" class="{% block nav_users %}{% endblock %}">{{ _("Użytkownicy") }}</a>
         {% if is_admin %}
-        <a href="/admin/reports" class="{% block nav_reports %}{% endblock %}">Raport</a>
-        <a href="/admin/status" class="{% block nav_status %}{% endblock %}">Stan serwera</a>
-        <a href="/admin/backups" class="{% block nav_backups %}{% endblock %}">Kopie</a>
-        <a href="/admin/audit" class="{% block nav_audit %}{% endblock %}">Dziennik</a>
-        <a href="/admin/settings" class="{% block nav_settings %}{% endblock %}">Ustawienia</a>
-        <a href="/admin/admins" class="{% block nav_admins %}{% endblock %}">Administratorzy</a>
+        <a href="/admin/reports" class="{% block nav_reports %}{% endblock %}">{{ _("Raport") }}</a>
+        <a href="/admin/status" class="{% block nav_status %}{% endblock %}">{{ _("Stan serwera") }}</a>
+        <a href="/admin/backups" class="{% block nav_backups %}{% endblock %}">{{ _("Kopie") }}</a>
+        <a href="/admin/audit" class="{% block nav_audit %}{% endblock %}">{{ _("Dziennik") }}</a>
+        <a href="/admin/settings" class="{% block nav_settings %}{% endblock %}">{{ _("Ustawienia") }}</a>
+        <a href="/admin/admins" class="{% block nav_admins %}{% endblock %}">{{ _("Administratorzy") }}</a>
         {% endif %}
       </nav>
       <div class="account">
-        <a href="/admin/account" class="who {% block nav_account %}{% endblock %}" title="Moje konto">👤 {{ session.username }}{% if not is_admin %} · {{ roles[session.role] }}{% endif %}</a>
+        <a href="/admin/account" class="who {% block nav_account %}{% endblock %}" title="{{ _('Moje konto') }}">👤 {{ session.username }}{% if not is_admin %} · {{ _(roles[session.role]) }}{% endif %}</a>
         <form class="inline" method="post" action="/admin/logout">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="secondary small" type="submit">Wyloguj</button>
+          <button class="secondary small" type="submit">{{ _("Wyloguj") }}</button>
         </form>
       </div>
     </div>
   </div>
 </header>
 {% if update_available and is_admin %}
-<div class="update-bar">⬆️ Dostępna nowa wersja serwera <b>{{ update_available.version }}</b> (zainstalowana: {{ server_version }}).
-  <a href="/admin/update"><b>Zaktualizuj z panelu →</b></a></div>
+<div class="update-bar">{{ _h("⬆️ Dostępna nowa wersja serwera <b>{version}</b> (zainstalowana: {current}).", version=update_available.version, current=server_version) }}
+  <a href="/admin/update"><b>{{ _("Zaktualizuj z panelu →") }}</b></a></div>
 {% endif %}
 {% endif %}
 <main>
@@ -192,29 +193,28 @@
     {% if flash.kind == 'code' %}
     <div class="flash code">
       <b>{{ flash.text }}</b><br>
-      Kod aktywacyjny (pokazywany tylko raz):<br>
+      {{ _("Kod aktywacyjny (pokazywany tylko raz):") }}<br>
       <span class="code-box">{{ flash.code }}</span><br>
-      <span class="muted">Ważny do {{ flash.expires|dt }}. Użytkownik wpisuje go w aplikacji:
-        ekran logowania → zakładka <b>🌐 Serwer</b>{% if public_url %} → adres <span class="mono">{{ public_url }}</span>{% endif %}.
-        Kod działa jednorazowo – na każde urządzenie wygeneruj osobny.</span><br>
-      <span class="muted">Aplikacja do pobrania: <a href="{{ download_url }}" rel="noopener noreferrer" class="mono">{{ download_url }}</a></span>
-      {% if tls_fingerprint %}<br><span class="muted">Jeśli aplikacja zapyta o certyfikat serwera, jego odcisk SHA-256 to:
+      <span class="muted">{{ _("Ważny do {date}. Użytkownik wpisuje go w aplikacji:", date=flash.expires|dt) }}
+        {{ _h("ekran logowania → zakładka <b>🌐 Serwer</b>") }}{% if public_url %} → {{ _("adres") }} <span class="mono">{{ public_url }}</span>{% endif %}.
+        {{ _("Kod działa jednorazowo – na każde urządzenie wygeneruj osobny.") }}</span><br>
+      <span class="muted">{{ _("Aplikacja do pobrania:") }} <a href="{{ download_url }}" rel="noopener noreferrer" class="mono">{{ download_url }}</a></span>
+      {% if tls_fingerprint %}<br><span class="muted">{{ _("Jeśli aplikacja zapyta o certyfikat serwera, jego odcisk SHA-256 to:") }}
         <span class="mono" style="word-break:break-all">{{ tls_fingerprint }}</span></span>{% endif %}
     </div>
     {% elif flash.kind == 'temp_password' %}
     <div class="flash code">
       <b>{{ flash.text }}</b><br>
-      Hasło tymczasowe (pokazywane tylko raz):<br>
+      {{ _("Hasło tymczasowe (pokazywane tylko raz):") }}<br>
       <span class="code-box">{{ flash.code }}</span><br>
-      <span class="muted">Przekaż je użytkownikowi osobiście lub telefonicznie. Loguje się nim w aplikacji
-        (ekran logowania → zakładka <b>🌐 Serwer</b>), a aplikacja od razu każe ustawić własne hasło główne.
-        Na pozostałych urządzeniach użytkownik też musi zalogować się nowym hasłem.</span>
+      <span class="muted">{{ _h("Przekaż je użytkownikowi osobiście lub telefonicznie. Loguje się nim w aplikacji (ekran logowania → zakładka <b>🌐 Serwer</b>), a aplikacja od razu każe ustawić własne hasło główne.") }}
+        {{ _("Na pozostałych urządzeniach użytkownik też musi zalogować się nowym hasłem.") }}</span>
     </div>
     {% elif flash.kind == 'invite' %}
     <div class="flash code">
       <b>{{ flash.text }}</b><br>
       <span class="code-box" style="font-size:14px;letter-spacing:0;word-break:break-all">{{ flash.link }}</span><br>
-      <span class="muted">Przekaż link osobie zapraszanej. Otworzy go z sieci firmowej / VPN, ustawi hasło i 2FA. Link pokazywany jest tylko raz.</span>
+      <span class="muted">{{ _("Przekaż link osobie zapraszanej. Otworzy go z sieci firmowej / VPN, ustawi hasło i 2FA. Link pokazywany jest tylko raz.") }}</span>
     </div>
     {% else %}
     <div class="flash {{ flash.kind }}">{{ flash.text }}</div>
@@ -222,6 +222,7 @@
   {% endif %}
   {% block content %}{% endblock %}
 </main>
-<footer>KeyStead Server {{ server_version }}{% if session %} · <a href="/admin/about">O programie</a>{% endif %} · serwer przechowuje wyłącznie zaszyfrowane sejfy – administrator nie ma dostępu do haseł użytkowników.<br>© 2026 Łukasz Kubieniec. Wszelkie prawa zastrzeżone.</footer>
+<footer><div class="lang-switch">{% for code, name in LANGUAGES.items() %}{% if not loop.first %} · {% endif %}{% if code == current_language() %}<b>{{ name }}</b>{% else %}<a href="/admin/language/{{ code }}?next={{ request.url.path|urlencode }}" lang="{{ code }}">{{ name }}</a>{% endif %}{% endfor %}</div>
+KeyStead Server {{ server_version }}{% if session %} · <a href="/admin/about">{{ _("O programie") }}</a>{% endif %} · {{ _("serwer przechowuje wyłącznie zaszyfrowane sejfy – administrator nie ma dostępu do haseł użytkowników.") }}<br>{{ _("© 2026 {author}. Wszelkie prawa zastrzeżone.", author="\u0141ukasz Kubieniec") }}</footer>
 </body>
 </html>

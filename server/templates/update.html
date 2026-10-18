@@ -1,17 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Aktualizacja serwera{% endblock %}
+{% block title %}{{ _("Aktualizacja serwera") }}{% endblock %}
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block nav_status %}active{% endblock %}
 {% block content %}
-<p><a href="/admin/status">← Stan serwera</a></p>
-<h1>Aktualizacja serwera</h1>
-<p class="sub">Zainstalowana wersja: <b>{{ current }}</b>. Aktualizacje są pobierane z GitHuba i instalowane wyłącznie wtedy,
-  gdy mają poprawny podpis cyfrowy wydawcy.</p>
+<p><a href="/admin/status">{{ _("← Stan serwera") }}</a></p>
+<h1>{{ _("Aktualizacja serwera") }}</h1>
+<p class="sub">{{ _h("Zainstalowana wersja: <b>{version}</b>. Aktualizacje są pobierane z GitHuba i instalowane wyłącznie wtedy, gdy mają poprawny podpis cyfrowy wydawcy.", version=current) }}</p>
 
 {% if not available %}
 <div class="flash error">
-  Aktualizator nie jest zainstalowany na tym serwerze albo brakuje klucza weryfikującego wydania
-  (<span class="mono">/etc/keystead/release-signing.pub</span>). Uruchom ponownie instalator z wersji zawierającej klucz wydawcy:
+  {{ _h('Aktualizator nie jest zainstalowany na tym serwerze albo brakuje klucza weryfikującego wydania (<span class="mono">{path}</span>). Uruchom ponownie instalator z wersji zawierającej klucz wydawcy:', path="/etc/keystead/release-signing.pub") }}
   <span class="mono">git pull && sudo bash server/deploy/install.sh</span>.
 </div>
 {% endif %}
@@ -19,87 +17,87 @@
 {% if st.state %}
 <div class="card" {% if st.state in ('failed', 'rolled_back') %}style="border-color:rgba(244,63,94,.5)"{% elif st.state == 'success' %}style="border-color:rgba(16,185,129,.5)"{% endif %}>
   {% if st.state == 'requested' %}
-    <h2>⏳ Oczekiwanie na aktualizator…</h2>
-    <p class="muted" style="margin:0">{% if st.action == 'rollback' %}Przywracanie poprzedniej wersji{% else %}Aktualizacja do wersji <b>{{ st.version }}</b>{% endif %} – zlecił(a) {{ st.requested_by }}. Strona odświeża się automatycznie.</p>
+    <h2>{{ _("⏳ Oczekiwanie na aktualizator…") }}</h2>
+    <p class="muted" style="margin:0">{% if st.action == 'rollback' %}{{ _("Przywracanie poprzedniej wersji") }}{% else %}{{ _h("Aktualizacja do wersji <b>{version}</b>", version=st.version) }}{% endif %} – {{ _("zlecił(a) {name}", name=st.requested_by) }}. {{ _("Strona odświeża się automatycznie.") }}</p>
   {% elif st.state == 'running' %}
-    <h2>🔄 {% if st.action == 'rollback' %}Przywracanie wersji {{ st.version }}{% else %}Aktualizacja {{ st.from_version }} → {{ st.version }}{% endif %}</h2>
-    <p style="margin:0 0 8px">{{ st.message }}</p>
+    <h2>🔄 {% if st.action == 'rollback' %}{{ _("Przywracanie wersji {version}", version=st.version) }}{% else %}{{ _("Aktualizacja {old} → {new}", old=st.from_version, new=st.version) }}{% endif %}</h2>
+    <p style="margin:0 0 8px">{% if st.step_label %}{{ _(st.step_label) }}...{% else %}{{ st.message }}{% endif %}</p>
     <div class="meter" style="height:12px"><span style="width:{{ ((st.step_index or 0) / (st.steps_total or 6) * 100)|round|int }}%"></span></div>
     <ol class="steps">
       {% for key, label in steps %}
       <li style="{% if loop.index < (st.step_index or 0) %}color:var(--ok){% elif loop.index == st.step_index %}color:var(--text);font-weight:600{% endif %}">
-        {% if loop.index < (st.step_index or 0) %}✓ {% elif loop.index == st.step_index %}… {% endif %}{{ label }}</li>
+        {% if loop.index < (st.step_index or 0) %}✓ {% elif loop.index == st.step_index %}… {% endif %}{{ _(label) }}</li>
       {% endfor %}
     </ol>
-    <p class="help">Podczas restartu serwer będzie przez chwilę niedostępny, a po aktualizacji trzeba zalogować się do panelu ponownie.
-      Aplikacje użytkowników działają w tym czasie na lokalnych kopiach i same wznowią synchronizację.</p>
+    <p class="help">{{ _("Podczas restartu serwer będzie przez chwilę niedostępny, a po aktualizacji trzeba zalogować się do panelu ponownie.") }}
+      {{ _("Aplikacje użytkowników działają w tym czasie na lokalnych kopiach i same wznowią synchronizację.") }}</p>
   {% elif st.state == 'success' %}
     <h2>✅ {{ st.message }}</h2>
-    <p class="muted" style="margin:0">Zakończono {{ st.finished_at|dt }}{% if st.requested_by %} · zlecił(a) {{ st.requested_by }}{% endif %}.</p>
+    <p class="muted" style="margin:0">{{ _("Zakończono {date}", date=st.finished_at|dt) }}{% if st.requested_by %} · {{ _("zlecił(a) {name}", name=st.requested_by) }}{% endif %}.</p>
   {% elif st.state == 'rolled_back' %}
-    <h2>↩️ Aktualizacja nie powiodła się – przywrócono poprzednią wersję</h2>
+    <h2>{{ _("↩️ Aktualizacja nie powiodła się – przywrócono poprzednią wersję") }}</h2>
     <p style="margin:0">{{ st.message }}</p>
   {% elif st.state == 'failed' %}
-    <h2>❌ Operacja nie powiodła się</h2>
+    <h2>{{ _("❌ Operacja nie powiodła się") }}</h2>
     <p style="margin:0">{{ st.message }}</p>
   {% endif %}
 </div>
 {% endif %}
 
 <div class="card">
-  <h2>⬆️ Nowa wersja</h2>
+  <h2>{{ _("⬆️ Nowa wersja") }}</h2>
   {% if newer %}
-    <p style="margin-top:0">Dostępna wersja <b>{{ newer.version }}</b>{% if newer.published_at %} (wydana {{ newer.published_at|dt }}){% endif %}.
-      {% if newer.url %}<a href="{{ newer.url }}" rel="noopener noreferrer">Co nowego</a>{% endif %}</p>
+    <p style="margin-top:0">{{ _h("Dostępna wersja <b>{version}</b>", version=newer.version) }}{% if newer.published_at %} {{ _("(wydana {date})", date=newer.published_at|dt) }}{% endif %}.
+      {% if newer.url %}<a href="{{ newer.url }}" rel="noopener noreferrer">{{ _("Co nowego") }}</a>{% endif %}</p>
     <ul class="steps" style="margin-bottom:12px">
-      <li>przed instalacją automatycznie tworzona jest kopia zapasowa danych serwera,</li>
-      <li>nowa wersja instaluje się obok obecnej – przy błędzie serwer sam wraca do wersji {{ current }}.</li>
+      <li>{{ _("przed instalacją automatycznie tworzona jest kopia zapasowa danych serwera,") }}</li>
+      <li>{{ _("nowa wersja instaluje się obok obecnej – przy błędzie serwer sam wraca do wersji {version}.", version=current) }}</li>
     </ul>
     <form method="post" action="/admin/update/start">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="version" value="{{ newer.version }}">
-      <button type="submit" {% if not available or refresh %}disabled{% endif %}>Zaktualizuj do {{ newer.version }}</button>
+      <button type="submit" {% if not available or refresh %}disabled{% endif %}>{{ _("Zaktualizuj do {version}", version=newer.version) }}</button>
     </form>
   {% else %}
-    <p class="muted" style="margin-top:0">Serwer jest aktualny albo nie sprawdzano jeszcze wydań.</p>
+    <p class="muted" style="margin-top:0">{{ _("Serwer jest aktualny albo nie sprawdzano jeszcze wydań.") }}</p>
     <form method="post" action="/admin/status/check-updates">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="secondary">Sprawdź teraz</button>
+      <button type="submit" class="secondary">{{ _("Sprawdź teraz") }}</button>
     </form>
   {% endif %}
 </div>
 
 <div class="card">
-  <h2>↩️ Powrót do poprzedniej wersji</h2>
-  <p class="muted" style="margin-top:0">Zainstalowane wersje: {% for v in installed %}<span class="mono">{{ v }}</span>{% if v == current %} (bieżąca){% endif %}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</p>
+  <h2>{{ _("↩️ Powrót do poprzedniej wersji") }}</h2>
+  <p class="muted" style="margin-top:0">{{ _("Zainstalowane wersje:") }} {% for v in installed %}<span class="mono">{{ v }}</span>{% if v == current %} {{ _("(bieżąca)") }}{% endif %}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</p>
   <form method="post" action="/admin/update/rollback">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit" class="secondary" {% if not available or not can_rollback or refresh %}disabled{% endif %}>Przywróć poprzednią wersję</button>
+    <button type="submit" class="secondary" {% if not available or not can_rollback or refresh %}disabled{% endif %}>{{ _("Przywróć poprzednią wersję") }}</button>
   </form>
 </div>
 
 <div class="card">
-  <h2>Historia</h2>
+  <h2>{{ _("Historia") }}</h2>
   {% if history %}
   <div class="table-wrap">
   <table class="stack">
-    <thead><tr><th>Kiedy</th><th>Operacja</th><th>Wersje</th><th>Wynik</th><th class="hide-sm">Kto</th></tr></thead>
+    <thead><tr><th>{{ _("Kiedy") }}</th><th>{{ _("Operacja") }}</th><th>{{ _("Wersje") }}</th><th>{{ _("Wynik") }}</th><th class="hide-sm">{{ _("Kto") }}</th></tr></thead>
     <tbody>
     {% for h in history %}
       <tr>
         <td>{{ h.at|dt }}</td>
-        <td data-label="Operacja">{{ 'aktualizacja' if h.action == 'update' else 'przywrócenie' }}</td>
-        <td class="mono" data-label="Wersje">{{ h['from'] or '—' }} → {{ h.to }}</td>
-        <td data-label="Wynik">{% if h.result == 'success' %}<span class="badge ok">sukces</span>{% elif h.result == 'rolled_back' %}<span class="badge off">wycofano</span>{% else %}<span class="badge off">błąd</span>{% endif %}
+        <td data-label="{{ _("Operacja") }}">{{ _("aktualizacja") if h.action == 'update' else _("przywrócenie") }}</td>
+        <td class="mono" data-label="{{ _("Wersje") }}">{{ h['from'] or '—' }} → {{ h.to }}</td>
+        <td data-label="{{ _("Wynik") }}">{% if h.result == 'success' %}<span class="badge ok">{{ _("sukces") }}</span>{% elif h.result == 'rolled_back' %}<span class="badge off">{{ _("wycofano") }}</span>{% else %}<span class="badge off">{{ _("błąd") }}</span>{% endif %}
           {% if h.message %}<div class="help">{{ h.message }}</div>{% endif %}</td>
-        <td class="hide-sm" data-label="Kto">{{ h.by or '—' }}</td>
+        <td class="hide-sm" data-label="{{ _("Kto") }}">{{ h.by or '—' }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
   {% else %}
-  <p class="muted" style="margin:0">Brak operacji.</p>
+  <p class="muted" style="margin:0">{{ _("Brak operacji.") }}</p>
   {% endif %}
 </div>
 {% endblock %}

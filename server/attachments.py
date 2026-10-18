@@ -11,6 +11,8 @@ import threading
 import uuid
 from typing import Dict, List, Optional
 
+from server.i18n import _
+
 ATTACHMENT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 ATTACHMENT_MAGIC = b"KSATT1"
 
@@ -31,7 +33,7 @@ class AttachmentStore:
 
     def _path(self, user_id: str, att_id: str) -> str:
         if not ATTACHMENT_ID_RE.match(att_id or ""):
-            raise AttachmentError("Nieprawidłowy identyfikator załącznika.", 400)
+            raise AttachmentError(_("Nieprawidłowy identyfikator załącznika."), 400)
         return os.path.join(self._dir(user_id), f"{att_id}.bin")
 
     def list(self, user_id: str) -> List[Dict[str, object]]:
@@ -51,14 +53,14 @@ class AttachmentStore:
     def put(self, user_id: str, att_id: str, data: bytes, max_bytes: int, quota_bytes: int) -> Dict[str, object]:
         path = self._path(user_id, att_id)
         if not data.startswith(ATTACHMENT_MAGIC) or len(data) < len(ATTACHMENT_MAGIC) + 12 + 16:
-            raise AttachmentError("Dane nie są zaszyfrowanym załącznikiem KeyStead.", 422)
+            raise AttachmentError(_("Dane nie są zaszyfrowanym załącznikiem KeyStead."), 422)
         if len(data) > max_bytes:
-            raise AttachmentError(f"Załącznik jest zbyt duży (limit {max_bytes // (1024 * 1024)} MB).", 413)
+            raise AttachmentError(_("Załącznik jest zbyt duży (limit {mb} MB).", mb=max_bytes // (1024 * 1024)), 413)
         with self._lock:
             existing = os.path.getsize(path) if os.path.exists(path) else 0
             used = self.usage(user_id)["bytes"] - existing
             if used + len(data) > quota_bytes:
-                raise AttachmentError(f"Brak miejsca na załączniki (limit {quota_bytes // (1024 * 1024)} MB na osobę).", 507)
+                raise AttachmentError(_("Brak miejsca na załączniki (limit {mb} MB na osobę).", mb=quota_bytes // (1024 * 1024)), 507)
             os.makedirs(self._dir(user_id), mode=0o700, exist_ok=True)
             tmp = f"{path}.tmp-{uuid.uuid4().hex}"
             with open(tmp, "wb") as f:

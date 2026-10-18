@@ -4,11 +4,14 @@ za serwerem pośredniczącym oraz ograniczanie liczby nieudanych prób (brute fo
 """
 
 import ipaddress
+import json
 import threading
 import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from starlette.requests import Request
+
+from server.i18n import _, from_accept_language, use_language
 
 # Nagłówki dodawane przez usługi publikujące serwer w internecie
 PUBLIC_EDGE_HEADERS = ("tailscale-funnel-request", "cf-connecting-ip", "cf-ray")
@@ -120,7 +123,7 @@ class BodyLimitMiddleware:
         limit = self.limit_for(scope["method"], scope["path"])
         length = dict(scope.get("headers") or []).get(b"content-length", b"")
         if length.isdigit() and int(length) > limit:
-            return await self._too_large(send)
+            return await self._too_large(send, scope)
 
         received = 0
         exceeded = False
@@ -144,7 +147,7 @@ class BodyLimitMiddleware:
             if exceeded:
                 if not replaced:
                     replaced = True
-                    await self._too_large(send)
+                    await self._too_large(send, scope)
                 return
             await send(message)
 
@@ -154,11 +157,14 @@ class BodyLimitMiddleware:
             if not exceeded:
                 raise
             if not replaced:
-                await self._too_large(send)
+                await self._too_large(send, scope)
 
     @staticmethod
-    async def _too_large(send):
-        body = b'{"detail":"\\u017b\\u0105danie jest zbyt du\\u017ce."}'
+    async def _too_large(send, scope=None):
+        # Działa przed middleware ustawiającym język zapytania – język z nagłówka Accept-Language
+        headers = dict((scope or {}).get("headers") or [])
+        with use_language(from_accept_language(headers.get(b"accept-language", b"").decode("latin-1"))):
+            body = json.dumps({"detail": _("Żądanie jest zbyt duże.")}, separators=(",", ":")).encode("ascii")
         await send({"type": "http.response.start", "status": 413,
                     "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
         await send({"type": "http.response.body", "body": body})

@@ -15,6 +15,7 @@ import urllib.request
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional, Tuple
 
+from server.i18n import _, use_language
 from server.settings import EVENT_LABELS, SettingsStore
 
 log = logging.getLogger("keystead.notify")
@@ -22,7 +23,8 @@ THROTTLE_SECONDS = 300
 
 
 def _describe(record: Dict[str, Any]) -> str:
-    label = EVENT_LABELS.get(record.get("event", ""), record.get("event", "zdarzenie"))
+    event = record.get("event", "")
+    label = _(EVENT_LABELS[event]) if event in EVENT_LABELS else (event or _("zdarzenie"))
     details = ", ".join(f"{k}={v}" for k, v in record.items() if k not in ("time", "event"))
     return f"{label}" + (f" ({details})" if details else "")
 
@@ -45,7 +47,10 @@ class Notifier:
             if now - self._last_sent.get(event, 0) < THROTTLE_SECONDS:
                 return
             self._last_sent[event] = now
-        self.send_async(f"{self.server_name()}: {_describe(record)}", record)
+        # Poza zapytaniem (i w osobnym wątku) – treść w języku firmy
+        with use_language(self.settings.section("general").get("language")):
+            message = f"{self.server_name()}: {_describe(record)}"
+        self.send_async(message, record)
 
     def send_async(self, message: str, record: Optional[Dict[str, Any]] = None) -> None:
         threading.Thread(target=self.send, args=(message, record), daemon=True).start()
@@ -67,7 +72,7 @@ class Notifier:
     def _send_email(self, cfg: Dict[str, Any], message: str, subject: str = "", to: Optional[List[str]] = None) -> Tuple[bool, str]:
         recipients = to or [r.strip() for r in str(cfg.get("recipients", "")).replace(";", ",").split(",") if r.strip()]
         if not cfg.get("smtp_host") or not recipients:
-            return False, "brak serwera SMTP lub odbiorców"
+            return False, _("brak serwera SMTP lub odbiorców")
         msg = EmailMessage()
         msg["Subject"] = subject or f"[{self.server_name()}] {message[:120]}"
         msg["From"] = cfg.get("sender") or cfg.get("username") or "keystead@localhost"
@@ -86,7 +91,7 @@ class Notifier:
                 if cfg.get("username"):
                     server.login(cfg["username"], cfg.get("password", ""))
                 server.send_message(msg)
-            return True, "wysłano"
+            return True, _("wysłano")
         except (OSError, smtplib.SMTPException) as e:
             return False, str(e)
 
@@ -94,7 +99,7 @@ class Notifier:
         """Pojedyncza wiadomość do wskazanego adresu (np. kod aktywacyjny dla użytkownika)."""
         cfg = self.settings.section("notifications")["email"]
         if not cfg.get("smtp_host"):
-            return False, "Serwer SMTP nie jest skonfigurowany (Ustawienia → Powiadomienia)."
+            return False, _("Serwer SMTP nie jest skonfigurowany (Ustawienia → Powiadomienia).")
         return self._send_email(cfg, message, subject=subject, to=[to])
 
     def _send_webhook(self, cfg: Dict[str, Any], message: str, record: Dict[str, Any]) -> Tuple[bool, str]:
