@@ -37,5 +37,7 @@
  "Zapisz te dane teraz – po zamknięciu strony nie da się ich ponownie wyświetlić.": "Save these details now – once you close the page they cannot be shown again.",
  "Został już otwarty, wygasł albo nadawca go odwołał. Poproś nadawcę o nowy link.": "It was already opened, expired or revoked by the sender. Ask the sender for a new link.",
  "Klucz YubiKey jako drugi składnik hasła głównego": "YubiKey as a second factor for the master password",
- "Wtyczki to wbudowane, dodatkowe funkcje aplikacji. Użytkownik sam włącza te, których potrzebuje – odznacz wtyczki, których pracownicy nie mogą używać. Starsze wersje aplikacji (bez wtyczek) pomijają to ustawienie.": "Plugins are extra features built into the app. Each user turns on the ones they need – untick the plugins your staff must not use. Older app versions (without plugins) ignore this setting."
+ "Wtyczki to wbudowane, dodatkowe funkcje aplikacji. Użytkownik sam włącza te, których potrzebuje – odznacz wtyczki, których pracownicy nie mogą używać. Starsze wersje aplikacji (bez wtyczek) pomijają to ustawienie.": "Plugins are extra features built into the app. Each user turns on the ones they need – untick the plugins your staff must not use. Older app versions (without plugins) ignore this setting.",
+ "Hasło na telefon przez sieć lokalną (kod QR, bez aplikacji)": "Password to phone over the local network (QR code, no app)",
+ "Udostępnianie domownikom (zaszyfrowane paczki z hasłami między sejfami)": "Sharing with family (encrypted password packages between vaults)"
 }

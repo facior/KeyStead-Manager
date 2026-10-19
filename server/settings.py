@@ -90,6 +90,8 @@ PLUGIN_LABELS = {
     "pick_chars": N_("Wybrane znaki hasła"),
     "ssh_agent": N_("Klucze SSH w sejfie (agent SSH dla PuTTY, WinSCP, ssh i git)"),
     "secure_send": N_("Bezpieczny link do hasła (jednorazowe, zaszyfrowane linki dla osób spoza firmy)"),
+    "family_share": N_("Udostępnianie domownikom (zaszyfrowane paczki z hasłami między sejfami)"),
+    "phone_handoff": N_("Hasło na telefon przez sieć lokalną (kod QR, bez aplikacji)"),
     "yubikey": N_("Klucz YubiKey jako drugi składnik hasła głównego"),
     "passkeys": N_("Passkeys (w przygotowaniu)"),
 }

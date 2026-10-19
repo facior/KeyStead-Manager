@@ -5,7 +5,7 @@ Serwer przechowuje WYŁĄCZNIE zaszyfrowane pliki sejfu (.vault) wraz z histori�
 Nigdy nie otrzymuje hasła głównego ani klucza – odszyfrowanie odbywa się tylko w aplikacji klienta.
 """
 
-SERVER_VERSION = "2.1.0"
+SERVER_VERSION = "2.2.0"
 API_PREFIX = "/api/v1"
 
 # Wersjonowanie produktu: pierwsze dwie liczby wspólne dla serwera i aplikacji (nowe funkcje – razem),
