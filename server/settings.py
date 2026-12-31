@@ -25,7 +25,7 @@ DEFAULTS: Dict[str, Any] = {
         "max_auto_lock_minutes": 15,   # 0 = bez limitu
         "allow_never_lock": False,
         "max_clipboard_seconds": 60,   # 0 = bez limitu
-        "min_master_score": 2,         # 0-4 (skala miernika siły hasła w aplikacji)
+        "min_master_score": 3,         # 0-4 (skala miernika siły hasła w aplikacji)
         "max_offline_hours": 72,       # 0 = bez limitu; po tym czasie lokalna kopia wymaga połączenia z serwerem
         "max_devices_per_user": 5,     # 0 = bez limitu
         "allow_personal_backups": True,  # kopie do prywatnych chmur / na USB z poziomu aplikacji

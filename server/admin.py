@@ -1269,7 +1269,7 @@ def create_admin_router(ctx: ServerContext) -> APIRouter:
             "max_auto_lock_minutes": _int(form.get("max_auto_lock_minutes"), 15, 0, 1440),
             "allow_never_lock": bool(form.get("allow_never_lock")),
             "max_clipboard_seconds": _int(form.get("max_clipboard_seconds"), 60, 0, 3600),
-            "min_master_score": _int(form.get("min_master_score"), 2, 0, 4),
+            "min_master_score": _int(form.get("min_master_score"), 3, 0, 4),
             "max_offline_hours": _int(form.get("max_offline_hours"), 72, 0, 8760),
             "max_devices_per_user": _int(form.get("max_devices_per_user"), 5, 0, 100),
             "allow_personal_backups": bool(form.get("allow_personal_backups")),
